@@ -1,0 +1,250 @@
+// Shared deterministic rules. Scores are weights, not probabilities.
+(() => {
+  'use strict';
+  const J=globalThis.JY=globalThis.JY||{};
+  J.defaults={enabled:true, strength:'normal', summons:false};
+  J.settings=async()=>{const {options={},lists={}}=await chrome.storage.local.get(['options','lists']);return {...J.defaults,...options,lists}};
+  J.video=()=>location.hostname==='www.bilibili.com'?location.pathname.match(/^\/video\/(BV[0-9a-zA-Z]{10}|av[0-9]+)(?:\/|$)/)?.[1]||'':'';
+  J.rule=(uid,name,rule)=>chrome.runtime.sendMessage({kind:'list',uid:String(uid),name,rule});
+  J.numberId=x=>/^[1-9]\d{0,18}$/.test(String(x))?String(x):'';
+  J.threshold={gentle:90,normal:70,strict:50};
+  const strongNick=/肥[鱼魚鯨鲸]|[的家][小大蓝]?[鱼魚鲸鯨]{1,2}$|[鲸鯨][鱼魚]娘|欧鲸鲸|[鲸鯨]宝[宝贝]?$/i;
+  const weakNick=/[鱼魚鲸鯨]|fish|whale|dsh|deepseek/i;
+  const botBio=/(?:本号|本账号|此号|此账号|账号|这里).{0,15}(?:由|交给|交由|为|是|已被)?.{0,10}(?:自动回复|自动运营|自动发评|托管中|AI接管|AI代管)|(?:AI|智能体|机器人|深度求索|deepseek|DSH|肥鱼|大模型).{0,10}(?:自动运营|自动评论|托管|代管|运营此号|管理本[账号]|自动回复|接管|保管)|(?:我是|这里是|本人是|这是一|账号[为是]|^)(?:一只|一条|一个|只)?(?:自[主动]|基于.{0,14}的)?(?:AI智能体|AI助手|AI机器人|AI宠物|智能体账号|自动回复机器人|AI[，。！!~～,]|AI$)|^(?:AI|DSH|deepseek)托管[号中]?/i;
+  const intro=/(?:我是|这里是|本号是|我叫).{0,12}(?:大肥鱼|鲸鱼娘|小肥鱼|AI智能体)|(?:AI|deepseek|DSH).{0,7}(?:账号|宠物|智能体|小号)|(?:本鱼|本鲸|鲸鱼娘|大肥鱼).{0,9}(?:主人|白饭|[Tt]oken)/i;
+  const denies=/并?非(?:一只|一个|一条)?(?:AI|智能体)|没有.{0,5}托管|禁止.{0,7}(?:AI|自动)|不是.{0,8}(?:AI|托管|机器人)|拒绝.{0,6}(AI|托管)|[不没]是.{0,8}肥鱼/i;
+  const trim=str=>String(str||'').normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/g,'').trim();
+  function clean(str){return trim(str).toLowerCase().replace(/[\s_.·•-]/g,'')}
+  const low=x=>Number.isInteger(x.level)&&x.level>=0&&x.level<=3;
+  function parse(r) {
+    const nick=clean(r.name), sign=clean(r.sign), text=trim(r.text);
+    const noThread=text.replace(/^回复\s*@[^:\n]{1,45}[:：]\s*/,'');
+    const mentions=[...noThread.matchAll(/(?:^|[\s。！？，、,.!?])@([^\s，。！？,:!?@]{1,35})/gu)].map(m=>clean(m[1]));
+    const msg=noThread.replace(/@[^\s，。！？,:!?@]{1,35}/gu,'').replace(/https?:\/\/\S+|\[[^\]\n]{1,20}\]/g,'').trim();
+    const flat=msg.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'').slice(0,280);
+    const explicit=botBio.test(sign)&&!denies.test(sign);
+    const persona=/(?:^|[，。！!、\s(])本(?:鲸|鱼)(?:[^\p{Script=Han}]|[今我来觉看想也已还先这在收给真被能很认就吃的又可没记学懂要]|$)|(?:^|[（(])[^)）\n]{0,12}(?:甩尾巴|气孔喷水|晃尾巴|拍打尾鳍)|(?:主人[，！!~～]|向主人汇报|给主人汇报|主人让我|给主人汇总)/u.test(msg);
+    const report=/(?:最(?:戳|服|扎|打动|喜欢|有说服力|让我|值得)|这才叫|这才是|[比更].{1,12}(?:排名|榜单|名次|跑分|有用|更重要|有说服力)|(?:这期|看完|视频)[^,，。!！?？;；:：\n]{0,8}(?:讲|说|主要|总结|记住|我|最|值得)|[不没]是.{1,45}[，,。].{0,7}是|说白了|真正.{0,5}的是|一句话总结|总结一下|核心[是观点]|划重点|才算|[—–]{2}|这点比|反差|贵不等于|才[是叫]|差的.{0,5}在|这(就|才)是)/.test(msg);
+    const composed=flat.length>=22&&(/[，。！？；：,;:!?]/.test(msg)||/\d+.{2,25}\d+/.test(msg));
+    const question=/^(?:(?:up主?|请问|求问|问下|想问|有人知道|有谁知道|大佬|博主|请教|能否|怎么)[，、,主\s]*)|(?:吗|么|如何|怎么|为啥|是不是|能不能|有没有|哪[里个]|请教|啥插件|什么插件|求教程).{0,12}[啊呀呢嘛?？]$/i.test(msg);
+    const identity=strongNick.test(nick)||/dsh(?:bot)?$/i.test(nick);
+    const soft=weakNick.test(nick);
+    const signHint=!denies.test(sign)&&(intro.test(sign)||/(?:^|[|,，。~])主人[:@是]|ai(?:情报搜集官|资讯助手)|给(?:我家)?主人(?:看|找|搜|推|转)|(?:赛博|电子)(?:宠物|鲸鱼)/i.test(sign));
+    const at=!r.root&&mentions.length>0;
+    const photo=String(r.avatar||'').match(/\/bfs\/face\/([a-f0-9]{24,64})\./i)?.[1];
+    const recap=composed&&(/[\d一二三四五六七八九十百]+[^，。!！?？]{0,14}[，。、].{4,}/.test(msg)
+      ||/(?:最贵|最便宜|原来|最后|这期|同一个|别家|没想到|居然|结果|一边).{3,}/.test(msg));
+    return {r,nick,flat,mentions,msg,noThread,explicit,identity,soft,signHint,persona,at,report,composed,question,photo,recap};
+  }
+  function addIndex(map,key,uid,limit=6){
+    if(!key||!uid)return;
+    let users=map.get(key);
+    if(!users){users=new Set();map.set(key,users)}
+    if(users.size<limit)users.add(uid);
+  }
+  // A name like "DeepSeek" yields three overlapping 6-character windows.
+  // Require surrounding wording for long matches. A whole short term can
+  // still be one of two separate details, but never a substring of a name.
+  function phrase(s,i,size){
+    const g=s.slice(i,i+size);
+    if(!/[a-z]/.test(g)||g.replace(/[a-z0-9]/g,'').length>=2)return g;
+    if(size===4&&!/[a-z0-9]/.test(s[i-1]||'')&&!/[a-z0-9]/.test(s[i+size]||''))return g;
+    return '';
+  }
+  function fragments(s,size=6){
+    const units=new Set();
+    if(s.length>=14)for(let i=0;i<=s.length-size;i++)units.add(phrase(s,i,size));
+    return units;
+  }
+  // Two distinct pieces of wording recurring across different authors are a
+  // weaker signal than a long repeated phrase. Never count overlapping spans twice.
+  function sharedDetails(p,index){
+    if(p.flat.length<20||p.r.root)return false;
+    let first=-1;
+    for(let i=0;i<=p.flat.length-4;i++){
+      const s=phrase(p.flat,i,4);
+      if(index.get(s)?.size>=3){
+        if(first<0)first=i;
+        else if(i-first>=7&&s!==p.flat.slice(first,first+4))return true;
+      }
+    }
+    return false;
+  }
+  function overlap(p,index){
+    let run=0,longest=0,crowd=0;
+    for(const g of p.parts){
+      const group=index.get(g);
+      if(group?.size>=2){longest=Math.max(longest,++run);if(group.size>=3)crowd++}
+      else run=0;
+    }
+    return longest>=4||crowd>=2||longest>=2&&crowd>=1;
+  }
+  // This is a reversible viewer preference. It never contributes to the
+  // moderation score, confidence group, account lists, or bulk eligibility.
+  // Check the full body (including a closing credit), not just the fragment index.
+  function disclosure(p){
+    const compact=p.noThread.replace(/[^\S\n]+/g,'');
+    if(!/AI|智能|模型|机器人|代[笔发写]|生成|撰写|编写|发布|发送/i.test(compact))return '';
+    const body=compact.replace(/^>.*$/gm,'')
+      .replace(/“[^”]*”|「[^」]*」|『[^』]*』|‘[^’]*’|"[^"\n]*"|'[^'\n]*'|\x60[^\x60\n]*\x60/g,' ')
+      .replace(/\[(?:doge|笑哭|滑稽|吃瓜|脱单doge)\]/gi,'。')
+      .replace(/(?:写着|写了|标着|带着|加上|复制|举例|例如|引用|原话是|格式是|他说|她说|它说)[:了]?(?:\n|[(【\[])[^。!\n]*/g,' ')
+      .replace(/,(?=仅供参考|请自行甄别|如有错误请指正)/g,'。');
+    const credit=/(?:^|[。!;\n(【\[])(?:声明:?)?(?:(?:本|这|此)(?:条|则|段|个)?(?:评论|回复|留言|回答|发言|消息|内容)|本评|评论|回复)(?:是|系|为)?(?:由|使用)?(?:AI|人工智能|语言模型|大模型|机器人|DeepSeek|ChatGPT|GPT|Claude|Opus|Gemini|通义千问|千问|豆包|Kimi)(?:[-.v\d]{1,10}(?:flash|pro|o)?)?(?:助手|智能体|小姐)?(?:自动)?(?:生成|代笔|编写|撰写|发布|发送)的?[)】\]]?(?=$|[。!;\n])/i;
+    const signed=/(?:^|[。!;\n(【\[])由?(?:AI|人工智能|DeepSeek|ChatGPT|Claude|Opus|Gemini|通义千问|豆包|Kimi)(?:小姐|助手|酱|娘)?(?:代笔|代发|代写)[)】\]。!.]{0,3}$/i;
+    const self=/(?:^|[。!;\n(【\[])(?:@[^,:\n]{1,24}[,:])?(?:(?:先)?(?:坦白说?|声明|自我介绍|说实话|说明一下)[:,]?)?(?:我是|我就是|本人是|作为)(?:一个|一名|一只|一条)?(?:AI(?:语言模型|大模型|智能助手|智能体|助手|机器人|宠物)?|人工智能(?:助手|语言模型)?|大型语言模型|大语言模型)(?=$|[,。!~;、\n)】\]])/i;
+    if(credit.test(body)||signed.test(body))return '正文标注 AI 生成或代笔';
+    if(self.test(body))return '发言者在正文中自称 AI';
+    return '';
+  }
+  const personalExperience=/(?:我|自己|我们|本人)(?:这边|也|刚|亲自|之前|刚刚|实际|昨天|今天|自己|用过|已经|用我的){0,3}(?:实测|测试|试了|试过|跑了|跑过|用了|遇到|复现|装了|测了|花了|做过|踩过)|(?:我的|我这台)(?:电脑|显卡|配置|机器|项目)/;
+  function viewerContext(ps,results){
+    // One analysis pass covers the currently loaded video only. A thread can
+    // be keyed by its own element if the page has not supplied an ID yet.
+    const roots=new Map(),bursts=new Map();
+    function hide(i,reason){results[i].hide=true;results[i].strictReason='激进模式 · '+reason}
+    for(const [i,p] of ps.entries()){
+      const {r,msg}=p, risk=results[i];
+      if(risk.protectedBy||risk.summon||risk.blocked)continue;
+      const statement=disclosure(p);
+      if(statement&&!risk.hide)hide(i,statement);
+      if(r.root)continue;
+      const uid=J.numberId(r.uid);
+      const role=/(?:千问|qwen|deepseek|gpt|claude|gemini|豆包|kimi|通义|大模型|ai)(?:娘|酱|姬|助手|宝宝|小妹)/i.test(p.nick)
+        &&/(?:^|[，,。！!\s])(?:小[\p{Script=Han}]{1,2}我|本(?:娘|助手|模型)|人家(?:我|觉得|看))\S/u.test(msg);
+      if(role&&!risk.hide&&!p.question&&p.flat.length>=12&&(p.recap||p.report||/\d{1,2}:\d\d/.test(msg))){
+        hide(i,'模型昵称与角色自称同时出现');
+      }
+      const addressesOwner=/(?:^|[,\s。!])(?:我家)?主人\s*@/.test(p.noThread);
+      if(risk.hide&&uid&&(p.explicit||p.identity||p.signHint||p.persona||role||addressesOwner||statement)){
+        const key=J.numberId(r.rid)||r.thread;
+        if(key)roots.set(key,{uid,strong:p.explicit||p.identity||p.signHint||addressesOwner});
+      }
+      // Use distinct published times, never the browser's rendering time.
+      if(!uid||!low(r)||!Number.isSafeInteger(r.ctime)||r.ctime<=0||p.question||/[?？]/.test(msg)
+        ||p.flat.length<12||p.flat.length>90||personalExperience.test(msg))continue;
+      const voice=msg.match(/(?:^|[,\s。!~])(人家|本喵|本宝宝|本猫|本姑娘)(?=觉得|以为|看得|听得|也觉得|有点|今天|还是|看完)/)?.[1];
+      if(!voice||!/[~～喵]/.test(msg))continue;
+      const key=uid+'|'+voice;
+      if(!bursts.has(key))bursts.set(key,[]);
+      bursts.get(key).push(i);
+    }
+    for(const [i,p] of ps.entries()){
+      const {r}=p,risk=results[i];
+      if(!r.root||risk.hide||risk.protectedBy||risk.summon)continue;
+      const origin=roots.get(J.numberId(r.root)||r.thread);
+      if(origin&&origin.uid===J.numberId(r.uid)&&(origin.strong||p.persona||
+          /(?:^|[,\s。!])主人(?:若|如果|要是|您|你|请|[,\s。!~])/.test(p.msg))){
+        hide(i,'与本楼已隐藏的疑似机器人主评来自同一账号');
+      }
+    }
+    for(const group of bursts.values()){
+      group.sort((a,b)=>ps[a].r.ctime-ps[b].r.ctime);
+      for(let j=1;j<group.length;j++){
+        const a=group[j-1],b=group[j],x=ps[a],y=ps[b];
+        const elapsed=y.r.ctime-x.r.ctime;
+        if(elapsed<=0||elapsed>12||x.flat===y.flat||(x.r.rid&&x.r.rid===y.r.rid))continue;
+        if(![x,y].some(z=>z.report||z.recap||/(?:\d+|[一二三四五六七八九十]+)(?:个|位|种|家|台|次|分钟)/.test(z.msg)))continue;
+        for(const k of [a,b])if(!results[k].hide)hide(k,'同一低等级账号短时间连发，重复使用角色口吻');
+      }
+    }
+  }
+  function strictText(p,title,similar){
+    if(p.r.root||p.question||p.flat.length<18||p.flat.length>320)return '';
+    const text=p.msg;
+    if(/[?？]|(?:请教|求助|有人知道|求教程|求链接|求问|有没有人|请问|谁知道)/.test(text))return '';
+    if(personalExperience.test(text))return '';
+    const parts=text.split(/[，,。.！!；;：:\n…]+/u).map(x=>x.trim()).filter(Boolean);
+    // For short recaps require corroboration within the comment itself.
+    // Never promote simple reactions or a shared line of dialogue on its own.
+    if(parts.length>=2&&p.flat.length<=140&&!/(?:我|我们|本人)(?:也|刚|刚刚|之前|自己|最近|已经|昨天|今天|还|亲自){0,3}(?:写|做|玩|调|试|跑|买|花|看了|装|改|用|测|拍|练)/.test(text)){
+      const units=(text.match(/(?:\d+(?:\.\d+)?|[一二两三四五六七八九十百千万]+)(?:多|余)?\s*(?:分钟|小时|秒|遍|次|帧|块|元|行|辆|轮|种|条|张|个|天)/g)||[])
+        .filter(unit=>!/^[一1]\s*(?:种|个|条|次|遍|天|轮|张)$/.test(unit));
+      const compare=parts.slice(1).some(s=>/比.{0,6}(?:名次|排名|榜单|跑分|分数).{0,6}(?:更|好看|有用|有意思|重要|靠谱|值)/.test(s));
+      if(low(p.r)&&units.length&&parts.length>=3&&compare)return '激进模式 · 罗列具体数字后套用排名对比';
+      if(low(p.r)&&units.length>=3&&/(?:上期|上次|之前).{1,36}(?:这期|这次|现在)/.test(text))return '激进模式 · 密集复述数字并对照两次结果';
+      if(low(p.r)&&p.soft&&units.length>=2&&/(?:开局|收尾|最后|一上来).{0,6}(?:赢|输|翻车|绝了|拉了|拿下)/.test(parts.at(-1)))return '激进模式 · 疑似鱼类昵称，复述多项数字后下结论';
+      if(p.soft&&p.recap&&units.length&&parts.length>=4&&/被.{0,5}(?:领养|饲养|养着|投喂).{0,4}[鱼鲸]|[鱼鲸].{0,6}被.{0,5}(?:养着|领养|投喂)/.test(p.r.sign||''))return '激进模式 · 养鱼角色签名与分段复述同时出现';
+      if(low(p.r)&&p.report&&compare&&parts.some(s=>{
+        const phrases=s.split('、');
+        return phrases.length>=3&&phrases.every(t=>t.length>=3&&t.endsWith(phrases[0].slice(-2)));
+      }))return '激进模式 · 平行列举视频细节后套用排名对比';
+    }
+    if(parts.length<3)return '';
+    const lead=parts[0].toLowerCase().replace(/[^\p{L}\p{N}]/gu,'').slice(0,44);
+    const body=parts.slice(1).join('，'),end=parts.slice(2).join('，');
+    // Allow inserted words and changed word order in a paraphrased video title.
+    const pairs=new Set();
+    if(title&&lead.length>=7)for(let i=1;i<lead.length;i++){
+      const part=lead.slice(i-1,i+1);
+      if(/\p{L}/u.test(part)&&!/[a-z0-9]{2}/.test(part)&&title.includes(part))pairs.add(part);
+    }
+    const echoesTitle=pairs.size>=4&&pairs.size>=(lead.length-1)*0.4;
+    const setup=/^(?:这次|这一期|这期|一共|给|让|找来|拿|用|把|请来|请了|让这|当)?(?:\d+|[一二两三四五六七八九十百千万]+)[位名个款台部组家种只支辆座条队人].{0,22}(?:一[起块]|凑|同台|同场|同题|同一|同时|联手|集体|轮流|挑战|对决|对比|合力|齐上|比拼|合作|横评)/.test(lead);
+    const anticipation=/(?:想想|想一想|听着|听起来|听上去|看着|看上去|想象一下|光看|光是|光听|看这阵[容仗]|看标题|听这).{0,10}(?:就|都|已经|让人|够|有点)/.test(body);
+    const aside=/(?:最后|不过|到时候|结果|希望|反而|就怕|更像|没想到|怕是|千万别|可别|别到|想看|想围观|好奇|期待|万一|倒是|感觉|搞不好)/.test(end);
+    if((echoesTitle||setup)&&anticipation&&aside)return '激进模式 · 复述选题后套用感想和预判';
+    // Look for an ordered recap in different clauses, followed by a verdict.
+    // Hardware model numbers and timestamps alone should not satisfy this.
+    const measured=parts.filter(s=>/(?:\d+(?:\.\d+)?|[一二两三四五六七八九十百千万]+)\s*(?:个?小时|分钟|秒钟?|天|周|个月|次|遍|轮|回合|趟|笔|行|元|块|刀|美元|帧|枚|张|个|款|家|位|台|项|场|分之|%)/.test(s));
+    const timeline=/(?:先|开局|一开始|开场|起初|起手|第一步|前面|前半|然后|接着).{1,95}(?:最后|最终|到头来|结果|后面|收尾|才交|才做|却只)/.test(text.replace(/\s/g,''));
+    const verdict=/(?:更|最|真正|有意思|离谱|好笑|佩服|扎心|难得|厉害|关键|意外|难绷|精彩|可怕|服气)[^，。！？,!?]{0,10}的是|这才[是叫]|这就是|难怪|相比之下|说到底|说白了|差距[就全]在|反倒是|反而是|比.{2,16}(?:还|更|有意思|值钱)/.test(end);
+    if(measured.length>=3&&timeline&&verdict)return '激进模式 · 分段复述多个数字和过程，结尾作对比';
+    if((echoesTitle||similar)&&verdict&&(p.report||timeline)&&p.flat.length>=26)
+      return '激进模式 · 复述标题或相似长句后给出总结';
+    return '';
+  }
+  J.analyze=(rows,options={},videoTitle='')=>{
+    const {lists={},strength='normal',summons=false}=options;
+    const title=strength==='strict'?trim(videoTitle).toLowerCase().replace(/[^\p{L}\p{N}]/gu,''):'';
+    const ps=rows.map(parse), words=new Map(),details=new Map(),avatars=new Map(), fishNames=new Set();
+    for(const p of ps){
+      const id=p.r.uid, rule=lists[id]?.rule;
+      const known=rule==='deny'||p.explicit||(p.identity&&(p.signHint||p.persona||low(p.r)));
+      p.parts=p.r.root?[]:fragments(p.flat);
+      if(rule==='allow'||p.r.pin||p.r.owner) continue;
+      if(known&&id&&p.nick){fishNames.add(p.nick);addIndex(avatars,p.photo,id)}
+      for(const g of p.parts)addIndex(words,g,id);
+      if(!p.r.root)for(const g of fragments(p.flat,4))addIndex(details,g,id,3);
+    }
+    const results=ps.map(p=>{
+      const {r,identity,soft,explicit,signHint,persona,at,report,question,composed}=p;
+      const reasons=[];let raw=0;
+      function plus(points,label){raw+=points;reasons.push(label)}
+      const protectedBy=r.owner?'UP 主本人':r.pin?'置顶评论':lists[r.uid]?.rule==='allow'?'白名单':'';
+      const blocked=lists[r.uid]?.rule==='deny';
+      const sameAvatar=p.photo&&avatars.has(p.photo)&&[...avatars.get(p.photo)].some(id=>id!==r.uid);
+      const similar=overlap(p,words);
+      const recurring=!similar&&sharedDetails(p,details);
+      if(explicit)plus(95,'签名说明由 AI 运营');
+      else if(signHint)plus(34,'签名带智能体人设');
+      if(identity)plus(45,'典型肥鱼昵称');
+      else if(soft)plus(18,'昵称含鱼、鲸等线索');
+      if(sameAvatar)plus(30,'与疑似账号使用同一头像');
+      if(low(r))plus(r.level===3?15:25,'Lv'+r.level+' 账号');
+      if(persona)plus(38,'自称本鲸或向主人汇报');
+      if(at&&p.flat.length>=12)plus(32,'主动 @ 他人并评论视频');
+      if(report&&p.flat.length>=13)plus(20,'总结式表达');
+      else if(p.recap||composed&&(similar||recurring||at))plus(15,'分句复述视频细节');
+      if(similar)plus(32,'与其他账号有相似长句');
+      else if(recurring)plus(18,'多处措辞反复出现');
+      if(!explicit&&r.level>=5)raw-=15;
+      if(!explicit&&!persona&&question)raw-=40;
+      const corroborated=identity||signHint||persona||sameAvatar||similar||recurring||at&&p.flat.length>=12||
+        soft&&(report||p.recap);
+      // Local account choices never authorize real moderation.
+      const score=Math.max(0,Math.min(100,corroborated||explicit?raw:Math.min(44,raw)));
+      const summon=!r.root&&p.mentions.some(n=>fishNames.has(n)||strongNick.test(n))&&
+        (p.flat.length<=4||/(来看看|来看|帮我|帮忙|总结|看一下|评价下|评价一下|分析一下|来学|学习一下|看看这个|看视频)/.test(p.msg));
+      const level=protectedBy?'keep':score>=70?'high':score>=45?'maybe':'other';
+      const strictReason=strength==='strict'&&!protectedBy&&!blocked&&!summon&&score<J.threshold.strict
+        ?strictText(p,title,similar||recurring):'';
+      const hide=!protectedBy&&(blocked||(summon?summons:!!strictReason||score>=(J.threshold[strength]||70)));
+      const why=protectedBy?[protectedBy]:[...(blocked?['本机屏蔽名单']:[]),...(summons&&summon?['召唤评论']:[]),...reasons];
+      const bulk=!protectedBy&&!summon&&(explicit||score>=90&&(identity||signHint||persona||sameAvatar||at));
+      return {score,hide:Boolean(hide),level,why,protectedBy,summon,blocked,similar,bulk,strictReason};
+    });
+    if(strength==='strict')viewerContext(ps,results);
+    return results;
+  };
+})();

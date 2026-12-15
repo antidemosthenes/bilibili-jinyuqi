@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "minimum_chrome_version": "133",
+  "name": "禁渔期 · B 站评论过滤",
+  "version": "1.2.1",
+  "description": "在本机折叠 B 站视频下的疑似自动评论。UP 主可审核当前稿件，逐批确认删除。",
+  "permissions": ["storage"],
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "action": {
+    "default_title": "禁渔期",
+    "default_popup": "popup.html"
+  },
+  "background": {"service_worker": "worker.js"},
+  "content_scripts": [
+    {
+      "matches": ["https://www.bilibili.com/video/*"],
+      "world": "MAIN",
+      "js": ["profile.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://www.bilibili.com/video/*"],
+      "js": ["engine.js","glyphs.js","viewer.js","platform.js","moderator.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'none'; connect-src 'none'; img-src 'self' data:; style-src 'self'"
+  }
+}

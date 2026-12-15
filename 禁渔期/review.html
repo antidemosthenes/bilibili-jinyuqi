@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UP 主模式 · 禁渔期</title>
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="review.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <img src="mark.svg" width="27" height="27" alt="">
+    <h1>禁渔期</h1><span class="slash">/</span><span class="heading">UP 主模式</span>
+    <div class="owner" data-icon="shield" hidden><span id="account"></span></div>
+    <a id="source" hidden>回到视频<i data-icon="out"></i></a>
+  </div>
+</header>
+<main class="wrap">
+  <section class="video">
+    <div class="subject">
+      <h2 id="title">核对当前稿件</h2>
+      <div class="status" role="status" aria-live="polite">
+        <span class="vid" data-icon="play" hidden><span id="idLine"></span></span>
+        <span id="state">正在核对登录账号和投稿权限…</span>
+        <span id="info">请保持原视频标签页打开。</span>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="primary" id="scan" disabled>扫描当前视频</button>
+      <button class="secondary" id="stop" data-icon="stop" hidden>停止扫描</button>
+    </div>
+  </section>
+  <progress id="bar" aria-label="处理进度" hidden></progress>
+  <div id="past" hidden></div>
+  <section id="result" hidden>
+    <div class="tools">
+      <nav id="tabs" aria-label="按类别筛选">
+        <button data-filter="high">高度疑似 <span></span></button>
+        <button data-filter="maybe">需复核 <span></span></button>
+        <button data-filter="protected">已保护 <span></span></button>
+        <button data-filter="all">全部评论 <span></span></button>
+      </nav>
+      <label class="search" data-icon="search">
+        <input type="search" id="q" placeholder="搜索昵称、UID 或正文" aria-label="搜索昵称、UID 或正文">
+      </label>
+    </div>
+    <div class="columns grid">
+      <div class="comments">评论内容 <span id="subset"></span></div>
+      <span>识别依据</span><span>操作</span>
+    </div>
+    <div id="entries"></div>
+    <div id="pages"><button class="secondary" id="prev">上一页</button><span id="page"></span><button class="secondary" id="next">下一页</button></div>
+    <div id="selection" hidden>
+      <div class="amount"><b id="selected">已选 0 条</b><button class="text" id="clear">清空</button></div>
+      <div class="hint"><span id="explain"></span><span id="selHint"></span></div>
+      <button id="choose" class="secondary">选择高度疑似</button>
+      <button id="prepare" class="destructive" disabled>核对并删除</button>
+      <button id="halt" class="secondary" data-icon="stop" hidden>停止后续删除</button>
+    </div>
+  </section>
+  <section class="intro" id="tips">
+    <img src="fish.svg" alt="" width="148" height="95">
+    <h3>先扫描，再逐条核对</h3>
+    <p>扫描只会读取这个视频的评论和回复。插件会列出疑似自动评论和识别依据，<br>低等级、谈论 AI 或 @ 他人都不能单独证明对方是机器人。</p>
+    <div class="reminder">
+      <p data-icon="shield">置顶、UP 主本人、白名单、含回复的主楼和信息不完整的评论会受到保护。</p>
+      <p data-icon="info">删除前需勾选评论并逐批授权。删除会影响所有观众，插件无法撤销。</p>
+    </div>
+  </section>
+</main>
+<dialog id="confirm" aria-labelledby="confirmTitle" aria-describedby="warning">
+  <form id="confirmation">
+    <div class="dialogHead"><i data-icon="trash"></i><h2 id="confirmTitle">确认删除</h2></div>
+    <p id="summary"></p>
+    <p id="warning">删除后所有观众都将看不到这些评论，插件无法撤销。</p>
+    <div id="preview" tabindex="0" aria-label="即将删除的评论原文"></div>
+    <label id="agreeRow"><input type="checkbox" id="agree" autocomplete="off">我已核对以上评论，授权本次删除</label>
+    <div class="actions"><button type="button" class="secondary" id="cancel" autofocus>取消</button>
+    <button class="destructive" type="button" id="execute" disabled>确认删除</button></div>
+  </form>
+</dialog>
+<script src="glyphs.js"></script>
+<script src="review.js"></script>
+</body>
+</html>

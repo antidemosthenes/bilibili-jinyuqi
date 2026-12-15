@@ -1,0 +1,18 @@
+{
+  "name": "bilibili-jinyuqi",
+  "version": "1.2.1",
+  "private": true,
+  "description": "在本机过滤 B 站视频下的疑似机器人评论。",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ueboxai/bilibili-jinyuqi.git"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test tests/rules.cjs tests/strict.cjs",
+    "build": "python scripts/package.py"
+  }
+}

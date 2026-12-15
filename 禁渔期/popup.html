@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>禁渔期</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<header>
+  <img src="mark.svg" width="27" height="27" alt="">
+  <h1>禁渔期</h1>
+  <label class="switch"><span id="switchLabel">本地过滤</span>
+    <input type="checkbox" role="switch" id="enable" aria-label="启用本地过滤"><i></i>
+  </label>
+</header>
+<main id="home">
+  <section class="stat" aria-label="当前视频">
+    <div class="readout" aria-live="polite">
+      <div id="context">正在读取视频页</div>
+      <div class="number"><strong id="count">—</strong><span id="unit">条</span></div>
+      <div id="status"></div>
+    </div>
+    <img src="fish.svg" alt="" width="158" height="102" class="fish">
+    <button id="peek" data-icon="eye" hidden><span>临时显示</span></button>
+  </section>
+  <section class="settings" aria-labelledby="strength">
+    <h2 id="strength">过滤强度</h2>
+    <div class="modes" role="group" aria-labelledby="strength" aria-describedby="desc">
+      <button data-value="gentle"><i></i>保守</button>
+      <button data-value="normal"><i></i>标准</button>
+      <button data-value="strict"><i></i>激进</button>
+    </div>
+    <p id="desc"></p>
+  </section>
+  <div class="options">
+    <label class="row switch" data-icon="at">
+      <span>隐藏召唤评论<small>例如「@某某的大肥鱼 帮我总结」</small></span>
+      <input type="checkbox" id="summon" role="switch" aria-label="同时隐藏召唤评论"><i></i>
+    </label>
+    <button id="manage" class="row" data-icon="people">
+      屏蔽与白名单<span id="listCount"></span><i data-icon="right"></i>
+    </button>
+    <button id="review" class="row" data-icon="shield" disabled>
+      <span>UP 主模式<small id="reviewHint">请打开 B 站视频页</small></span><i data-icon="out"></i>
+    </button>
+  </div>
+</main>
+<main id="roster" hidden>
+  <div class="title">
+    <button id="back" aria-label="返回设置" title="返回设置" data-icon="back"></button>
+    <h2>屏蔽与白名单</h2>
+  </div>
+  <small>名单保存在本机。白名单账号的评论受删除保护。</small>
+  <label class="search" data-icon="search"><input type="search" id="search" placeholder="搜索昵称或 UID" aria-label="搜索名单"></label>
+  <div id="names"></div>
+</main>
+<footer><span id="total"></span><span id="version"></span></footer>
+<div id="err" role="alert" hidden></div>
+<script src="engine.js"></script>
+<script src="glyphs.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>

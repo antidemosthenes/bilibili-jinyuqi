@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>禁渔期 · 安装指南</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f8fb;color:#191e2b;font:16px/1.7 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif}main{max-width:852px;margin:auto;padding:36px 32px 65px}
+header{display:flex;align-items:center;gap:11px;font-size:20px;font-weight:650;margin-bottom:24px}
+header span{color:#667283;margin-left:auto;font-size:14px;font-weight:400}
+h1{margin:0 0 8px;font-size:34px;line-height:1.4;letter-spacing:-.6px}
+h2{font-size:20px;line-height:1.45;margin:0 0 5px}p{margin:0;color:#4c586b}strong{color:#172134;font-weight:650}
+section{border-top:1px solid #dce1ec;padding:22px 0 22px 56px;position:relative}section i{position:absolute;top:22px;left:0;font:600 22px/1.3 "Segoe UI",Arial;color:#365af4;font-variant-numeric:tabular-nums}
+.copy{display:flex;align-items:center;background:white;border-radius:9px;border:1px solid #d6dceb;padding:8px;margin:14px 0 10px}
+input{font:600 20px Consolas,monospace;padding:0 8px;min-width:0;flex:1;background:none;color:#1b253a;border:none}
+button{font-family:inherit;font-weight:600;font-size:16px;cursor:pointer;border:none;background:#365af4;color:#fff;border-radius:6px;padding:11px 24px}button:hover{background:#2049e1}
+:focus-visible{outline:3px solid #1c57ff;outline-offset:4px}
+#msg{font-size:15px;color:#4c586b}#msg.ok,a{color:#294edc}a{text-underline-offset:3px}
+.top{padding:10px 0 24px;position:relative}.top img{position:absolute;right:-2px;top:-18px;width:155px}.top p{padding-right:146px}
+code{font:500 1em Consolas,monospace}
+details{border-top:1px solid #dce1ec;padding:16px 0}summary{cursor:pointer;font-weight:600}details p{padding-top:11px;font-size:15px}
+footer{font-size:14px;color:#536176;line-height:1.8;margin-top:15px}
+@media(max-width:700px){main{padding:22px 18px}header span{font-size:12px}h1{font-size:25px}h2{font-size:18px}.top img{display:none}.top p{padding:0}section{padding:20px 0 20px 34px}section i{font-size:17px}.copy{align-items:stretch;flex-direction:column;gap:12px}input{font-size:16px;padding:7px 0}button{font-size:14px}}
+</style>
+</head><body><main>
+<header><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+CiAgPHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTYiIGZpbGw9IiMzNjVhZjQiLz4KICA8cGF0aCB0cmFuc2Zvcm09InRyYW5zbGF0ZSgyIDIpIHNjYWxlKDIuNSkiIGZpbGw9IiNmZmYiIGZpbGwtcnVsZT0iZXZlbm9kZCIgZD0iTTIgMTBoMlY4aDJWNmg0VjRoNnY0aDJ2MmgyVjhoMnYxMGgtMnYtMmgtMnYtMmgtMnYyaC0ydjJoLTR2Mkg4di0ySDZ2LTJINHYtMkgyem00IDB2Mmgydi0yeiIvPgo8L3N2Zz4K" width="32" height="32" alt="">禁渔期<span>Chrome 桌面版 133+　·　v1.2.1</span></header>
+<div class="top"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNjggMTA4IiBmaWxsPSJub25lIiBzdHJva2UtbGluZWNhcD0icm91bmQiPgogIDxwYXRoIHN0cm9rZT0iIzM2NWFmNCIgc3Ryb2tlLXdpZHRoPSI0Ljg1IiBkPSJNNjMgMjFoLjAxTTY5IDIxaC4wMU03NSAyMWguMDFNODEgMjFoLjAxTTUxIDI3aC4wMU01NyAyN2guMDFNNjMgMjdoLjAxTTY5IDI3aC4wMU03NSAyN2guMDFNODEgMjdoLjAxTTg3IDI3aC4wMU05MyAyN2guMDFNNDUgMzNoLjAxTTUxIDMzaC4wMU01NyAzM2guMDFNNjMgMzNoLjAxTTY5IDMzaC4wMU03NSAzM2guMDFNODEgMzNoLjAxTTg3IDMzaC4wMU05MyAzM2guMDFNOTkgMzNoLjAxTTEyOSAzM2guMDFNMzkgMzloLjAxTTQ1IDM5aC4wMU01MSAzOWguMDFNNTcgMzloLjAxTTYzIDM5aC4wMU02OSAzOWguMDFNNzUgMzloLjAxTTgxIDM5aC4wMU04NyAzOWguMDFNOTMgMzloLjAxTTk5IDM5aC4wMU0xMDUgMzloLjAxTTEyMyAzOWguMDFNMTI5IDM5aC4wMU0zMyA0NWguMDFNMzkgNDVoLjAxTTU3IDQ1aC4wMU02MyA0NWguMDFNNjkgNDVoLjAxTTc1IDQ1aC4wMU04MSA0NWguMDFNODcgNDVoLjAxTTkzIDQ1aC4wMU05OSA0NWguMDFNMTA1IDQ1aC4wMU0xMTEgNDVoLjAxTTExNyA0NWguMDFNMTIzIDQ1aC4wMU0xMjkgNDVoLjAxTTI3IDUxaC4wMU0zMyA1MWguMDFNMzkgNTFoLjAxTTU3IDUxaC4wMU02MyA1MWguMDFNNjkgNTFoLjAxTTc1IDUxaC4wMU04MSA1MWguMDFNODcgNTFoLjAxTTkzIDUxaC4wMU05OSA1MWguMDFNMTA1IDUxaC4wMU0xMTEgNTFoLjAxTTExNyA1MWguMDFNMTIzIDUxaC4wMU0yMSA1N2guMDFNMjcgNTdoLjAxTTMzIDU3aC4wMU0zOSA1N2guMDFNNDUgNTdoLjAxTTUxIDU3aC4wMU01NyA1N2guMDFNNjMgNTdoLjAxTTY5IDU3aC4wMU03NSA1N2guMDFNODEgNTdoLjAxTTg3IDU3aC4wMU05MyA1N2guMDFNOTkgNTdoLjAxTTEwNSA1N2guMDFNMTExIDU3aC4wMU0xMTcgNTdoLjAxTTI3IDYzaC4wMU0zMyA2M2guMDFNMzkgNjNoLjAxTTQ1IDYzaC4wMU01MSA2M2guMDFNNTcgNjNoLjAxTTYzIDYzaC4wMU02OSA2M2guMDFNNzUgNjNoLjAxTTgxIDYzaC4wMU04NyA2M2guMDFNOTMgNjNoLjAxTTk5IDYzaC4wMU0xMDUgNjNoLjAxTTExMSA2M2guMDFNMTE3IDYzaC4wMU0xMjMgNjNoLjAxTTMzIDY5aC4wMU0zOSA2OWguMDFNNDUgNjloLjAxTTUxIDY5aC4wMU01NyA2OWguMDFNNjMgNjloLjAxTTY5IDY5aC4wMU03NSA2OWguMDFNODEgNjloLjAxTTg3IDY5aC4wMU05MyA2OWguMDFNOTkgNjloLjAxTTEwNSA2OWguMDFNMTExIDY5aC4wMU0xMTcgNjloLjAxTTEyMyA2OWguMDFNMTI5IDY5aC4wMU0zMyA3NWguMDFNMzkgNzVoLjAxTTQ1IDc1aC4wMU01MSA3NWguMDFNNTcgNzVoLjAxTTYzIDc1aC4wMU02OSA3NWguMDFNNzUgNzVoLjAxTTgxIDc1aC4wMU04NyA3NWguMDFNOTMgNzVoLjAxTTk5IDc1aC4wMU0xMDUgNzVoLjAxTTEyMyA3NWguMDFNMTI5IDc1aC4wMU0zOSA4MWguMDFNNDUgODFoLjAxTTUxIDgxaC4wMU01NyA4MWguMDFNNjMgODFoLjAxTTY5IDgxaC4wMU03NSA4MWguMDFNODEgODFoLjAxTTg3IDgxaC4wMU05MyA4MWguMDFNMTI5IDgxaC4wMU01MSA4N2guMDFNNTcgODdoLjAxTTYzIDg3aC4wMU02OSA4N2guMDFNNzUgODdoLjAxTTgxIDg3aC4wMU04NyA4N2guMDFNNTcgOTNoLjAxTTYzIDkzaC4wMSIvPgogIDxwYXRoIHN0cm9rZT0iIzYyODdmZiIgc3Ryb2tlLXdpZHRoPSI0LjY1IiBkPSJNNjMgMTVoLjAxTTY5IDE1aC4wMU03NSAxNWguMDFNODEgMTVoLjAxTTg3IDE1aC4wMU01NyAyMWguMDFNODcgMjFoLjAxTTkzIDIxaC4wMU00NSAyN2guMDFNOTkgMjdoLjAxTTEyOSAyN2guMDFNMzkgMzNoLjAxTTMzIDM5aC4wMU0yNyA0NWguMDFNMTQ3IDYzaC4wMU0yNyA3NWguMDFNMzMgODFoLjAxTTk5IDgxaC4wMU00NSA4N2guMDFNNTEgOTNoLjAxTTY5IDkzaC4wMU03NSA5M2guMDFNNjMgOTloLjAxIi8+CiAgPHBhdGggc3Ryb2tlPSIjOTBiMWZmIiBzdHJva2Utd2lkdGg9IjQuMiIgZD0iTTEyMyAzM2guMDFNMTE3IDM5aC4wMU0xNDcgMzloLjAxTTE0NyA1MWguMDFNMTUzIDY5aC4wMU0xMTcgNzVoLjAxTTEyMyA4MWguMDFNMzkgODdoLjAxTTkzIDg3aC4wMU0xMjkgODdoLjAxTTU3IDk5aC4wMSIvPgogIDxwYXRoIHN0cm9rZT0iI2E2YmZmZiIgc3Ryb2tlLXdpZHRoPSIzLjIiIGQ9Ik0xNTMgM2guMDFNMTUgOWguMDFNMjcgOWguMDFNOSAxNWguMDFNMzMgMTVoLjAxTTE1IDIxaC4wMU0yNyAyMWguMDFNMTM1IDIxaC4wMU0xNTkgMjFoLjAxTTE0NyAyN2guMDFNMTUzIDMzaC4wMU05IDM5aC4wMU0xNjUgMzloLjAxTTE1MyA0NWguMDFNMTY1IDUxaC4wMU0xNDEgNTdoLjAxTTE2NSA2M2guMDFNMTQ3IDc1aC4wMU0xNjUgODFoLjAxIi8+CiAgPHBhdGggc3Ryb2tlPSIjNjg5N2ZmIiBzdHJva2Utd2lkdGg9IjIuMyIgZD0iTTEwNSA5aC4wMU0xNDEgOWguMDFNMTY1IDloLjAxTTE0MSAxNWguMDFNMTUzIDE1aC4wMU0xMjMgMjdoLjAxTTE1OSAyN2guMDFNMTY1IDMzaC4wMU0xNjUgNDVoLjAxTTE1OSA1N2guMDFNMTY1IDY5aC4wMU0xNTMgODFoLjAxTTE0NyA4N2guMDFNMTM1IDkzaC4wMU0xNTkgOTNoLjAxTTExNyA5OWguMDFNMTQ3IDk5aC4wMSIvPgo8L3N2Zz4K" alt=""><h1>把禁渔期装进 Chrome</h1><p>先把整个 ZIP 解压到方便保留的位置。装好后，插件文件夹需要留在原处。</p></div>
+<section><i>01</i><h2>打开扩展程序管理页</h2><p>复制下面的地址，粘贴到 Chrome 顶部地址栏，按回车。</p>
+<div class="copy"><input value="chrome://extensions/" aria-label="扩展程序管理页地址" id="url" readonly><button id="copy">复制地址</button></div>
+<div id="msg" aria-live="polite">也可以从 Chrome 右上角的菜单进入「扩展程序」→「管理扩展程序」。</div></section>
+<section><i>02</i><h2>加载「禁渔期」文件夹</h2><p>打开右上角的<strong>开发者模式</strong>，点左上角的<strong>加载未打包的扩展程序</strong>（也叫「加载已解压的扩展程序」）。<br>选择与本指南放在一起的 <strong>禁渔期</strong> 文件夹，里面能看到 <code>manifest.json</code>。</p></section>
+<section><i>03</i><h2>刷新 B 站视频页</h2><p>打开或刷新普通视频，往下滚到评论区。命中时，顶部会显示隐藏条数。<br>点 Chrome 工具栏的拼图图标，打开「禁渔期」切换强度。默认是标准档。</p></section>
+<details><summary>找不到文件夹，或提示缺少清单文件？</summary>
+<p>确认你已经解压。选中解压后和本指南并排的「禁渔期」文件夹，再点「选择文件夹」。不要选 ZIP 或同时包含指南和插件的外层目录。文件夹选择窗口有时只显示目录，看不到里面的文件是正常的。</p>
+<p>若设备由单位或学校管理且开发者模式受限，请联系管理员。只加载来源可信、内容明确的扩展。</p></details>
+<details><summary>没有看到过滤条，或想恢复被隐藏的评论？</summary><p>请在电脑 Chrome 打开 www.bilibili.com/video/ 下的普通视频。先刷新，往下滚动加载评论，再打开插件看「已检查」数量。若没有命中，顶部不会显示过滤条。</p><p>点「查看明细」后选「只显示这条」或「始终显示」。也可以点「临时显示」对照全部命中项，或者切到保守档。识别结果只供参考。</p></details>
+<details><summary>如何更新、移除和查看数据说明？</summary><p>用新版替换原来「禁渔期」文件夹中的文件，在扩展程序管理页点重新加载，刷新 B 站视频。移除扩展会清空本地设置和名单。</p><p>普通过滤在本机进行。UP 主模式会向 B 站核验身份和读取评论，手动授权确认的删除会影响所有人，插件无法撤销。完整权限与使用说明在「禁渔期」文件夹的「使用说明.md」中。</p></details>
+<footer>这份指南可以离线使用。仅点击复制按钮时才会复制上面的地址。<br><a href="https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world?hl=zh-cn#load-unpacked" target="_blank" rel="noopener noreferrer">查看 Chrome 官方加载说明 ↗</a></footer>
+</main>
+<script>
+const input=document.getElementById('url'),btn=document.getElementById('copy'),msg=document.getElementById('msg');
+input.onclick=()=>input.select();
+btn.onclick=async()=>{
+  let ok=false;
+  try{await navigator.clipboard.writeText(input.value);ok=true}catch{input.focus();input.select();try{ok=document.execCommand('copy')}catch{}}
+  if(!ok){input.focus();input.select()}
+  btn.textContent=ok?'已复制 ✓':'复制地址';
+  msg.className=ok?'ok':'';
+  msg.textContent=ok?'已复制。切到 Chrome，把地址粘贴进地址栏，按回车。':'地址已选中，请按 Ctrl+C 或 ⌘C 复制，再粘贴到 Chrome 地址栏。';
+};
+</script></body></html>

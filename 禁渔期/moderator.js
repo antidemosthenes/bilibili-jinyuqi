@@ -1,3 +1,4 @@
+// Modified by antidemosthenes to isolate review decisions and release completed sessions.
 (() => {
   'use strict';
   const J=globalThis.JY, P=J.platform;
@@ -8,7 +9,7 @@
     return p.name==='jy-review' && sender?.id===chrome.runtime.id &&
       sender.url?.split(/[?#]/)[0]===reviewURL && window===window.top;
   }
-  // A private extension tab owns this port. Page DOM, popups, and window messages cannot call it.
+  // Only the extension review page may open a moderation session.
   chrome.runtime.onConnect.addListener(port=>{
     if(!verifyPort(port))return;
     const send=(kind,data={})=>{try{port.postMessage({kind,...data})}catch{}};
@@ -21,7 +22,7 @@
       if(J.video()!==video){cancel();ticket=null;send('expired');port.disconnect();finish()}
     },650);
     function finish(){
-      clearInterval(watch);closed=true;ticket=null;cancel();
+      clearInterval(watch);closed=true;ticket=null;cancel();records.clear();
       if(state!=='deleting'&&active===port)active=null;
     }
     port.onDisconnect.addListener(finish);
@@ -40,31 +41,28 @@
       const signal=controller.signal;
       session=await P.recheck(session,signal);
       const result=await P.scan(session,signal,info=>send('progress',info));
-      const settings=await J.settings();
+      const {lists}=await J.settings();
       signal.throwIfAborted();
-      const scores=J.analyze(result.rows,settings);
+      const scores=J.analyze(result.rows,{lists,review:true});
+      let items=[];
       for(let i=0;i<result.rows.length;i++){
-        const r=result.rows[i],risk=scores[i],guard=P.protect(r,settings.lists)||(risk.summon?'召唤评论':'');
-        if(risk.level==='high'&&!risk.bulk)risk.level='maybe';
-        records.set(r.rid,{r,guard,risk,done:false});
+        const r=result.rows[i],risk=scores[i],guard=P.protect(r,lists)||(risk.summon?'召唤评论':'');
+        const group=risk.level==='high'&&!risk.bulk?'maybe':risk.level;
+        if(!guard&&(group==='high'||group==='maybe'))records.set(r.rid,r);
+        items.push({
+          rid:r.rid,uid:r.uid,name:r.name,root:r.root,level:r.level,ctime:r.ctime,text:r.text,
+          sign:r.sign,count:r.count,guard,why:risk.why,group
+        });
+        if(items.length===250){send('rows',{items});items=[]}
       }
-      const list=[...records.values()].map(({r,guard,risk})=>({
-        rid:r.rid,uid:r.uid,name:r.name,root:r.root,level:r.level,ctime:r.ctime,text:r.text,
-        sign:r.sign,count:r.count,guard,score:risk.score,why:risk.why,group:risk.level,
-        summon:risk.summon,blocked:risk.blocked
-      }));
-      for(let i=0;i<list.length;i+=250)send('rows',{items:list.slice(i,i+250)});
+      if(items.length)send('rows',{items});
       state='list';
-      send('complete',{count:list.length,gaps:result.gaps,reported:result.reported});
+      send('complete',{count:result.rows.length,gaps:result.gaps,reported:result.reported});
     }
     function prepare(ids){
       if(state!=='list'||!Array.isArray(ids)||!ids.length)return;
       const chosen=new Set(ids);
-      const allowed=[...chosen].every(key=>{
-        const item=records.get(key);
-        return item&&!item.guard&&!item.done&&['high','maybe'].includes(item.risk.level);
-      });
-      if(!allowed||chosen.size!==ids.length){send('invalid');return}
+      if(chosen.size!==ids.length||!ids.every(key=>records.has(key))){send('invalid');return}
       state='waiting';
       ticket={token:crypto.randomUUID(),keys:[...chosen],until:Date.now()+180000};
       send('confirm',{...ticket});
@@ -72,7 +70,7 @@
     async function run(token){
       if(state!=='waiting'||!ticket||token!==ticket.token)return;
       const {keys,until}=ticket;ticket=null;
-      if(Date.now()>until){state='list';send('invalid');return}
+      if(Date.now()>=until){state='list';send('invalid');return}
       state='deleting';controller=new AbortController();
       const signal=controller.signal;
       const stats={requested:keys.length,accepted:0,skipped:0,failed:0,unknown:0};
@@ -81,18 +79,18 @@
         send('begin',{total:keys.length});
         for(const key of keys){
           if(signal.aborted||closed)break;
-          const entry=records.get(key);
+          const row=records.get(key);
           let result,note='',posting=false;
-          if(!entry||entry.done||entry.guard)throw new Error('审核清单已变化，请重新扫描。');
+          if(!row)throw new Error('审核清单已变化，请重新扫描。');
           try {
-            const why=await P.inspect(session,entry.r,signal);
+            const why=await P.inspect(session,row,signal);
             signal.throwIfAborted();
             if(why){result='skipped';note=why}
             else{
               posting=true;
-              await P.remove(session,entry.r,signal);
-              result='accepted';
-              J.drop?.(entry.r.rid);
+              note=await P.remove(session,row,signal)||'';
+              result=note?'skipped':'accepted';
+              if(!note&&!closed&&J.video()===video)J.drop?.(row.rid);
             }
           }catch(e){
             if(!posting&&signal.aborted)break;
@@ -102,7 +100,7 @@
               note=e.message;reason='操作已停止。'+note;
             }
           }
-          entry.done=true;
+          records.delete(key);
           stats[result]++;
           send('item',{rid:key,result,note});
           if(reason||signal.aborted||closed)break;

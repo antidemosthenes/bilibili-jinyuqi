@@ -1,3 +1,4 @@
+// Modified by antidemosthenes to test video routes, account IDs and shared avatars.
 const assert=require('node:assert/strict'),crypto=require('node:crypto'),vm=require('node:vm'),fs=require('node:fs');
 const root=__dirname+'/../禁渔期/';
 require(root+'engine.js');
@@ -5,7 +6,29 @@ const src=fs.readFileSync(root+'platform.js','utf8');
 vm.runInThisContext(src.replace('J.platform={','J.platform={md5,signed,normalized,pinSet,'));
 const P=JY.platform;let n=0;
 function eq(a,b,m){assert.deepEqual(a,b,m);n++}
+const scripts=require(root+'manifest.json').content_scripts;
+for(const prefix of ['/video/','/en/video/','/zh-Hans/video/']){
+  for(const script of scripts)eq(script.matches.includes('https://www.bilibili.com'+prefix+'*'),true);
+  for(const id of ['BV1234567890','av123']){
+    globalThis.location=new URL('https://www.bilibili.com'+prefix+id+'/?p=2');
+    eq(JY.video(),id);
+  }
+}
+for(const url of ['https://www.bilibili.com/live/video/av123','https://www.bilibili.com/en/video/av123x','https://example.org/video/av123']){
+  globalThis.location=new URL(url);
+  eq(JY.video(),'');
+}
+delete globalThis.location;
+eq(JY.numberId(Number.MAX_SAFE_INTEGER+1),'');
+eq(JY.numberId('9007199254740993'),'9007199254740993');
+eq(JY.numberId(['123']),'');
 const defaults={name:'普通观众',level:2,text:'期待下期',uid:'1',root:''};
+const photo='/bfs/face/'+'a'.repeat(32)+'.jpg';
+const known={...defaults,avatar:photo,name:'林家的大肥鱼'};
+const sharedPhoto=r=>r.why.includes('与疑似账号使用同一头像');
+eq(JY.analyze([known,known]).map(sharedPhoto),[false,false]);
+eq(JY.analyze([known,{...known,uid:'2'}]).map(sharedPhoto),[true,true]);
+eq(JY.analyze([known,{...defaults,uid:'2',avatar:photo}]).map(sharedPhoto),[false,true]);
 const test=(r,opt={})=>JY.analyze([{...defaults,...r}],opt)[0];
 for(const text of ['我去，评论区好多肥鱼','这个视频讲的是deepseek和AI，你们都用过吗？','看完最服的是机器人，真是比排名更有用','@我的朋友 快来','回复 @某某的大肥鱼 : 这个要怎么做？','南鲸鱼好看','这是主人公最精彩的一集','这台显示器的颜色看着有点淡，可能是没校准','这个动画是怎么导出的？我也想学。']) eq(test({text}).hide,false,text);
 eq(test({name:'林家的大肥鱼'}).hide,true);

@@ -1,7 +1,8 @@
+// Modified by antidemosthenes to release stale review data and reduce repeated rendering.
 'use strict';
 const $=id=>document.getElementById(id), pageSize=24;
 const route=location.hash.match(/^#([1-9]\d*)\/(BV[A-Za-z0-9]{10}|av\d+)$/);
-const original=Number(route?.[1]), video=route?.[2];
+const original=Number(route?.[1]);
 const stateLabels={high:'高度疑似',maybe:'需复核',other:'其余评论',keep:'已保护',accepted:'B 站已受理',failed:'失败',skipped:'已跳过',unknown:'结果待核对'};
 const tabs=[...document.querySelectorAll('[data-filter]')];
 let state='connecting',port,session,rows=[],byId=new Map(),selected=new Set(),filtered=[],page=0,filter='high',ticket=null,expiration;
@@ -42,12 +43,14 @@ function discard(){
 }
 function lost(reason){
   if(state==='lost')return;
-  const prior=state;discard();state='lost';port=null;controls();
-  status(reason||'原视频标签已关闭或切换','请在原稿件重新打开「禁渔期」。'+
+  const prior=state;
+  discard();reset();state='lost';session=null;
+  port?.disconnect();port=null;controls();
+  status(reason||'原视频标签已关闭或切换','请在原稿件重新打开「禁渔期 Aggro」。'+
     (prior==='deleting'?'已中止后续删除，提交中的结果需回到视频核对。':''),true);
 }
 function reset(){
-  rows=[];byId.clear();selected.clear();page=0;filter='high';$('q').value='';
+  rows=[];filtered=[];byId.clear();selected.clear();page=0;filter='high';$('q').value='';
   $('entries').replaceChildren();$('past').hidden=true;
 }
 function updateSelection(){
@@ -55,21 +58,23 @@ function updateSelection(){
   $('explain').hidden=!!n||state==='deleting';
   $('selHint').hidden=!$('explain').hidden;
   $('clear').hidden=!n||state==='deleting';
-  if(state!=='deleting'){
-    const covered=filtered.filter(r=>selected.has(r.rid)).length;
+  let covered=0,count=0;
+  if(state==='list'||state==='waiting'){
+    for(const r of filtered){
+      if(selected.has(r.rid))covered++;
+      else if(r.group==='high'&&eligible(r))count++;
+    }
     $('selected').textContent='已选 '+n+' 条';
     $('selHint').textContent=n>covered?'含其他筛选条件下的 '+(n-covered)+' 条，确认页会列出全部原文。':'下一步核对原文，授权后才会删除。';
   }
-  const count=filtered.filter(r=>eligible(r)&&r.group==='high'&&!selected.has(r.rid)).length;
   const scope=filtered.length>pageSize?'跨页选中':$('q').value.trim()?'选中匹配的':'选中';
   $('choose').textContent=scope+'高度疑似 ('+count+')';
   $('choose').title='仅选择当前筛选结果中可处理的高度疑似评论';
   $('choose').hidden=!count||state==='deleting';
   $('choose').disabled=state!=='list'||!count;
   $('prepare').disabled=$('clear').disabled=state!=='list'||!n;
-  $('prepare').textContent='核对并删除';
-  $('prepare').prepend(JYIcon('trash'));
 }
+$('prepare').prepend(JYIcon('trash'));
 function dates(ts){return ts?new Date(ts*1000).toLocaleString('zh-CN',{hour12:false}):''}
 function addRow(r){
   const row=el('article',undefined,'grid'),cb=el('input'),content=el('div',undefined,'content');
@@ -125,12 +130,14 @@ function addRow(r){
 function render(){
   const q=$('q').value.toLowerCase().trim();
   const matched=q?rows.filter(r=>(r.name+' '+r.uid+' '+r.text).toLowerCase().includes(q)):rows;
+  const counts={all:matched.length,high:0,maybe:0,protected:0,other:0};
+  for(const r of matched)counts[group(r)]++;
   for(const t of tabs){
     const key=t.dataset.filter;
     t.setAttribute('aria-pressed',String(filter===key));
-    t.querySelector('span').textContent=key==='all'?matched.length:matched.filter(r=>group(r)===key).length;
+    t.querySelector('span').textContent=counts[key];
   }
-  filtered=matched.filter(r=>filter==='all'||filter===group(r));
+  filtered=filter==='all'?matched:matched.filter(r=>filter===group(r));
   const pages=Math.max(1,Math.ceil(filtered.length/pageSize));
   page=Math.min(page,pages-1);
   $('subset').textContent='共 '+filtered.length+' 条';
@@ -144,7 +151,9 @@ function render(){
 }
 function cancel(){
   if(state!=='waiting')return;
-  discard();send('cancel');state='list';controls();render();
+  discard();send('cancel');
+  if(state==='lost')return;
+  state='list';controls();render();
 }
 function preview(m){
   if(state!=='waiting'||!m.keys?.length||m.keys.length!==selected.size||
@@ -207,7 +216,10 @@ function onMessage(m){
     case 'item':{
       const r=byId.get(m.rid);if(!r)break;
       r.result=m.result;r.note=m.note;selected.delete(r.rid);
-      $('bar').value++;$('selected').textContent='已处理 '+$('bar').value+' / '+$('bar').max+' 条';render();break;
+      $('bar').value++;$('selected').textContent='已处理 '+$('bar').value+' / '+$('bar').max+' 条';
+      const index=filtered.slice(page*pageSize,(page+1)*pageSize).indexOf(r);
+      if(index>=0)$('entries').children[index].replaceWith(addRow(r));
+      break;
     }
     case 'finished':
       selected.clear();state='list';controls();render();

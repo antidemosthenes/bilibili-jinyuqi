@@ -1,5 +1,4 @@
-// Bilibili web client, for creator review only. Runs in the isolated video tab.
-// Only these fixed same-site paths are used. Never accept a URL from a message.
+// Modified by antidemosthenes to preserve review protections during rescans and submission.
 (() => {
   'use strict';
   const J=globalThis.JY, api='https://api.bilibili.com';
@@ -135,7 +134,13 @@
     let offset='',page=0,subPages=0,reported=0,empty=0;
     const put=row=>{
       const known=seen.get(row.rid);
-      if(known)check(known.uid===row.uid&&row.root===known.root&&row.text===known.text);
+      if(known){
+        check(known.uid===row.uid&&row.root===known.root&&row.text===known.text);
+        row.pin ||= known.pin;
+        row.media ||= known.media;
+        row.invalid ||= known.invalid;
+        if(known.count!==null&&row.count!==null)row.count=Math.max(known.count,row.count);
+      }
       seen.set(row.rid,row);
     };
     do {
@@ -165,7 +170,7 @@
     }while(true);
     const have=new Map();
     for(const r of seen.values())if(r.root)have.set(r.root,(have.get(r.root)||0)+1);
-    for(const r of [...seen.values()]){
+    for(const r of seen.values()){
       if(r.root)continue;
       if(pins.has(r.rid))r.pin=true;
       if(r.count!==null&&r.count<=(have.get(r.rid)||0))continue;
@@ -224,16 +229,17 @@
       }
     }
     const live=normalized(target,s,r.root,pins);
-    if(['rid','uid','root','parent','text','ctime','name','sign','level'].some(k=>r[k]!==live[k]))return '内容或账号已变化';
-    const {lists}=await J.settings();
-    return protect(live,lists);
+    if(['rid','uid','root','parent','text','ctime','name','sign','level','avatar'].some(k=>r[k]!==live[k]))return '内容或账号已变化';
+    return protect(live,{});
   }
   async function remove(s,r,signal){
     // Only read the named anti-CSRF value in the video tab. No cookie export or logging.
-    if(!globalThis.cookieStore)throw new Error('当前浏览器不支持安全读取站点校验值，请更新 Chrome。');
+    if(!globalThis.cookieStore)throw new Error('请更新浏览器后再试，当前版本无法读取站点校验值。');
     const csrf=(await cookieStore.get('bili_jct'))?.value;
     if(!csrf||!/^[a-z0-9]{32}$/i.test(csrf))throw new Error('缺少站点校验值，请重新登录后再试。');
+    const {lists}=await J.settings();
     assertPage(s);signal.throwIfAborted();
+    if(lists[r.uid]?.rule==='allow')return '白名单';
     const body=new URLSearchParams({type:'1',oid:valid(s.oid),rpid:valid(r.rid),csrf});
     // Once dispatched, observe this request to completion even when the batch stops.
     try{await request('del',null,null,body)}

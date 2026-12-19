@@ -1,3 +1,4 @@
+/* Modified by antidemosthenes for account pagination and backups. */
 body{width:368px;--pad:22px;overflow-x:hidden}
 header,.switch,.row,.title,footer,.person{display:flex;align-items:center}
 header{padding:18px var(--pad) 12px;gap:9px}
@@ -55,8 +56,15 @@ footer{background:var(--subtle);padding:11px var(--pad);justify-content:space-be
 #back:hover{background:var(--fill)}
 .title{gap:4px;margin-bottom:6px}
 .title h2{font-size:16px}
+.title .text:enabled{color:var(--blue)}
+#importLists{margin-left:auto}
+#transferStatus:not(:empty){margin-top:5px;color:var(--green)}
+#transferStatus.error:not(:empty){color:var(--red)}
 .search{margin:16px 0 6px}
 #names{overflow:auto;scrollbar-width:thin;flex:1}
+#rosterPages{display:flex;align-items:center;justify-content:space-between;font-size:12px;padding-top:6px;border-top:1px solid var(--line)}
+#rosterPages button{padding:6px;color:var(--blue)}
+#rosterPages button:disabled{color:var(--dim);cursor:default}
 #names>small{text-align:center;margin:45px auto;max-width:225px}
 .person{gap:10px;font-size:13px;padding:13px 2px}
 .person+.person{border-top:1px solid var(--line)}

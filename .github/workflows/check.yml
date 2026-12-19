@@ -1,53 +1,87 @@
-name: Test and package
+# Modified by antidemosthenes to publish verified Aggro builds only from this fork.
+name: Test and release Aggro
 on:
   pull_request:
   push:
     branches: [main]
-    tags: ['v*']
+    tags: ['aggro-v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
-      - name: Check JavaScript and whitespace
+          node-version: '24'
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          enable-cache: false
+      - name: Check source and run Node tests
         run: |
           for file in 禁渔期/*.js tests/*.cjs; do node --check "$file"; done
           git diff --check "$(git hash-object -t tree /dev/null)" HEAD -- . ':!LICENSE'
-      - run: npm test
-      - run: python3 scripts/package.py
+          npm test
+      - name: Validate release metadata and build the ZIP
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+            git merge-base --is-ancestor HEAD origin/main
+            npm run build -- --tag "$GITHUB_REF_NAME"
+            cp "releases/$GITHUB_REF_NAME.md" dist/release.md
+          else
+            npm run build
+          fi
+          (cd dist && sha256sum --check jinyuqi-aggro.zip.sha256)
+      - name: Check packaged comment filtering in Chrome
+        run: |
+          app="$RUNNER_TEMP/aggro"
+          result="$RUNNER_TEMP/viewer.html"
+          uv run --no-project python -m zipfile -e dist/jinyuqi-aggro.zip "$app"
+          mkdir "$app/tests"
+          cp tests/viewer.html "$app/tests/"
+          timeout 60s google-chrome --headless --disable-gpu --user-data-dir="$RUNNER_TEMP/jy-chrome" \
+            --virtual-time-budget=15000 --dump-dom "file://$app/tests/viewer.html" > "$result"
+          sed -n '/<pre id="results"/,/<\/pre>/p' "$result"
+          grep -Fq '<pre id="results" data-failures="0">' "$result"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: jinyuqi-aggro
+          path: |
+            dist/jinyuqi-aggro.zip
+            dist/jinyuqi-aggro.zip.sha256
+            dist/release.md
+          if-no-files-found: error
+          retention-days: 7
 
   release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.repository == 'antidemosthenes/bilibili-jinyuqi' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/aggro-v')
     needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          persist-credentials: false
-      - name: Verify tag and package
-        run: |
-          version=$(python3 -c "import json; print(json.load(open('禁渔期/manifest.json'))['version'])")
-          test "$GITHUB_REF_NAME" = "v$version"
-          test -f "releases/$GITHUB_REF_NAME.md"
-          python3 scripts/package.py
-          sha256sum dist/jinyuqi-chrome.zip
-      - name: Publish Chrome ZIP
+          name: jinyuqi-aggro
+      - name: Publish the tested ZIP and checksum to the fork
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/jinyuqi-chrome.zip \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --title "禁渔期 $GITHUB_REF_NAME" \
-            --notes-file "releases/$GITHUB_REF_NAME.md"
+          sha256sum --check jinyuqi-aggro.zip.sha256
+          gh release create "$GITHUB_REF_NAME" jinyuqi-aggro.zip jinyuqi-aggro.zip.sha256 \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "禁渔期 Aggro ${GITHUB_REF_NAME#aggro-}" \
+            --notes-file release.md

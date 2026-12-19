@@ -1,8 +1,11 @@
+// Modified by antidemosthenes for delayed rendering and batch account controls.
 (() => {
   'use strict';
   const J=globalThis.JY;
-  let options,video=J.video(),bar,drawer,summary,entries=[],hidden=0,showing=false,override=new Set();
-  let counted=new Set(),removed=new Set(),timer,pendingPass=0,observed=new WeakSet(),runs=0,dirty=true,lastBody;
+  let options,video=J.video(),bar,drawer,summary,entries=[],matched=0,hidden=0,showing=false;
+  let timer,pendingPass,observed=new WeakSet(),dirty=true,lastBody,lastTitle;
+  const pendingRoots=new Set(),counted=new Set(),removed=new Set(),override=new Set();
+  let batch={};
   const make=(tag,cls,text)=>{
     const el=document.createElement(tag);
     if(cls)el.className=cls;
@@ -15,16 +18,19 @@
     });return a;
   };
   const style=(root,css)=>{const el=make('style');el.textContent=css;root.append(el)};
-  function watch(node){
+  function watch(host){
+    const node=host?.shadowRoot;
+    // Attaching a shadow root does not notify observers on the parent tree.
+    if(host&&!node)pendingRoots.add(host);
     if(node&&!observed.has(node)){
-      observer.observe(node,{childList:true,subtree:true,characterData:true});
+      observer.observe(node,{childList:true,subtree:true,characterData:true,attributeFilter:['href','src','id']});
       observed.add(node);
     }
     return node;
   }
   const observer=new MutationObserver(changes=>{
     if(changes.some(m=>!m.target.closest?.('[data-jy-ui]')&&
-      !(m.type==='childList'&&[...m.addedNodes,...m.removedNodes].every(n=>n.nodeType===1&&n.hasAttribute('data-jy-ui')))))schedule();
+      !(m.type==='childList'&&!m.removedNodes.length&&[...m.addedNodes].every(n=>n.nodeType===1&&n.hasAttribute('data-jy-ui')))))schedule();
   });
   function hint(el){
     let meta={};
@@ -35,19 +41,24 @@
     return meta;
   }
   function getRow(el,root,thread){
-    const body=watch(el?.shadowRoot);
+    const body=watch(el);
     if(!body)return;
-    const user=watch(body.querySelector('bili-comment-user-info')?.shadowRoot);
+    const user=watch(body.querySelector('bili-comment-user-info'));
     const a=user?.querySelector('#user-name a')||body.querySelector('a#user-avatar');
-    const uid=J.numberId(a?.getAttribute('href')?.match(/space\.bilibili\.com\/(\d+)/)?.[1]);
-    const rich=watch(body.querySelector('bili-rich-text')?.shadowRoot);
+    const uid=J.numberId(a?.getAttribute('href')?.match(/^(?:https?:)?\/\/space\.bilibili\.com\/(?:(?:en|zh-Hans)\/)?(\d+)(?:[/?#]|$)/)?.[1]);
+    const rich=watch(body.querySelector('bili-rich-text'));
     const visible=rich?.querySelector('#contents')?.textContent?.trim()||'';
     const name=user?.querySelector('#user-name')?.textContent?.trim();
+    if(!uid||!name){
+      el.removeAttribute('data-jy-hide');
+      const trigger=body.querySelector('[data-jy-trigger]');
+      if(trigger)trigger.hidden=true;
+      return;
+    }
     const meta=hint(el);
-    if(!uid||!name){el.removeAttribute('data-jy-hide');return}
     const valid=meta.uid===uid;
     const rid=valid&&J.numberId(meta.rid)||'';
-    const text=valid&&meta.text||visible;
+    const text=valid&&typeof meta.text==='string'&&meta.text||visible;
     const key=rid||[uid,root,text,body.querySelector('bili-comment-action-buttons-renderer')?.shadowRoot?.querySelector('#pubdate')?.textContent].join('|');
     const badge=user?.querySelector('#user-level img')?.getAttribute('src')||'';
     const level=badge.includes('level_h.')?6:Number(badge.match(/level_(\d+)/)?.[1]??(valid&&Number.isInteger(meta.level)?meta.level:-1));
@@ -86,10 +97,16 @@
       scrollbar-color:var(--jy-line) transparent}
     dialog::backdrop{background:light-dark(#141a323f,#04060b96);backdrop-filter:blur(2px)}
     header,footer,.user{display:flex;align-items:center;gap:8px}
-    header{position:sticky;top:0;z-index:1;background:var(--jy-paper);padding:15px 17px 15px 22px;
+    header{position:sticky;top:0;z-index:1;flex-wrap:wrap;background:var(--jy-paper);padding:15px 17px 15px 22px;
       font-weight:650;font-size:16px;border-bottom:1px solid var(--jy-line)}
     header .mark{width:24px;height:24px}
-    header button{margin-left:auto;width:30px;height:30px;padding:0}
+    header>button{margin-left:auto;width:30px;height:30px;padding:0}
+    .batch{display:flex;align-items:center;flex-wrap:wrap;gap:6px;flex-basis:100%}
+    .batch small{margin-right:auto}
+    .batch button{font-size:13px;color:var(--jy-blue)}
+    .batch .all{background:var(--jy-tint)}
+    .batch .all:hover{background:color-mix(in srgb,#365af4 18%,var(--jy-paper))}
+    .batch button:disabled{color:var(--jy-dim);background:var(--jy-fill);cursor:default}
     header button svg{width:19px;height:19px}
     header b,.user span{font:600 12px/18px var(--jy-font);border-radius:5px;background:var(--jy-fill);
       color:var(--jy-dim);padding:1px 6px}
@@ -107,12 +124,14 @@
     .block:hover{color:light-dark(#be3041,#ff99a2)}
     @media(max-width:400px){header,section{padding:14px}button{padding-inline:7px}}
   `;
+  function openRow(event){
+    const host=event.currentTarget.getRootNode().host;
+    const item=entries.find(r=>r.el===host);
+    if(item)openPanel([item]);
+  }
   function rowUI(r){
     const root=r.body;
-    let button=root.querySelector('[data-jy-trigger]');
-    if(!button){
-      const foot=root.querySelector('#footer');
-      if(!foot)return;
+    if(!root.querySelector('style[data-jy-ui]')){
       const ss=make('style');ss.setAttribute('data-jy-ui','');
       ss.textContent=`
         :host([data-jy-hide]){display:none!important}
@@ -128,7 +147,12 @@
         @media(max-width:850px){button[data-jy-trigger]{right:32px}}
       `;
       root.append(ss);
-      button=action('禁渔期',()=>{const item=entries.find(x=>x.el===r.el);if(item)openPanel([item])});
+    }
+    let button=root.querySelector('[data-jy-trigger]');
+    if(!button){
+      const foot=root.querySelector('#footer');
+      if(!foot)return;
+      button=action('禁渔期',openRow);
       button.prepend(JYIcon('fish'));
       button.setAttribute('data-jy-trigger','');button.setAttribute('data-jy-ui','');
       button.title='查看依据、屏蔽或始终显示这个账号';
@@ -153,23 +177,83 @@
     `);
     const line=make('div','line');summary=make('span');
     const list=action('查看明细',()=>openPanel(entries.filter(x=>x.risk.hide),true),'list');
-    const peek=action('临时显示',()=>{showing=!showing;refresh()});peek.id='peek';
+    const peek=action('临时显示',togglePeek);peek.id='peek';
     const icon=JYIcon('fish');icon.classList.add('mark');
     line.append(icon,summary,list,peek);sh.append(line);
     feed.before(bar);
   }
   async function changeRule(r,mode){
+    if(video!==J.video()||!entries.some(item=>item.key===r.key&&item.uid===r.uid&&!item.owner&&!item.pin)){
+      drawer?.close();return;
+    }
+    const title=drawer.querySelector('header span');
     const result=await J.rule(r.uid,r.name,mode).catch(()=>null);
-    if(result?.ok){drawer?.close();schedule()}
-    else if(drawer)drawer.querySelector('header span').textContent='保存失败，请刷新后重试';
+    if(!title.isConnected||!drawer.open)return;
+    if(result?.ok)drawer.close();
+    else title.textContent='保存失败，请刷新后重试';
+  }
+  function refreshDetails(){
+    if(!drawer?.open||!drawer.querySelector('.batch'))return;
+    const scroll=drawer.scrollTop;
+    openPanel(entries.filter(r=>r.risk.hide),true);
+    drawer.scrollTop=scroll;
+  }
+  function batchAccounts(list){
+    const protectedIds=new Set(entries.filter(r=>r.owner||r.pin).map(r=>r.uid));
+    const accounts=new Map();
+    for(const r of list){
+      if(!J.numberId(r.uid)||protectedIds.has(r.uid)||r.risk.protectedBy||options.lists[r.uid])continue;
+      accounts.set(r.uid,{uid:r.uid,name:r.name});
+    }
+    return [...accounts.values()];
+  }
+  function batchControls(list){
+    const count=batchAccounts(list).length;
+    const line=make('div','batch');
+    const status=make('small','',batch.busy?'正在保存…':batch.notice||'仅加入本机屏蔽名单');
+    status.setAttribute('role','status');
+    line.append(status);
+    async function save(undo){
+      if(batch.busy||!line.isConnected||video!==J.video())return;
+      const current=batch;
+      // A row can acquire its uploader or pinned badge after the dialog opens.
+      const msg=undo?{kind:'undoBatch',batch:current.id}:{kind:'blockBatch',accounts:batchAccounts(list)};
+      current.busy=true;
+      for(const button of line.querySelectorAll('button'))button.disabled=true;
+      status.textContent='正在保存…';
+      const result=await chrome.runtime.sendMessage(msg).catch(()=>null);
+      if(current!==batch)return;
+      current.busy=false;
+      if(!result?.ok)current.notice='保存失败，请重试';
+      else if(undo){
+        current.id=null;
+        current.notice='已撤销 '+result.count+' 个账号的屏蔽';
+      }else{
+        if(result.count)current.id=result.batch;
+        current.notice='本机新增屏蔽 '+result.count+' 个账号';
+      }
+      refreshDetails();
+    }
+    if(batch.id){
+      const undo=action('撤销上次',()=>save(true));
+      undo.disabled=!!batch.busy;
+      line.append(undo);
+    }
+    const all=action('一键屏蔽全部账号（'+count+'）',()=>save(false),'all');
+    all.disabled=!!batch.busy||!count;
+    line.append(all);
+    return line;
   }
   function openPanel(list,filtered=false){
-    if(!list.length)return;
+    if(!list.length&&!drawer?.open)return;
     if(!drawer?.isConnected){
       const host=make('div');host.id='jy-panel';host.setAttribute('data-jy-ui','');
       const sh=host.attachShadow({mode:'open'});
       style(sh,panelCSS);
       drawer=make('dialog');drawer.setAttribute('aria-labelledby','heading');
+      drawer.addEventListener('close',()=>{
+        if(!drawer.open){drawer.replaceChildren();batch.notice=''}
+      });
       sh.append(drawer);document.body.append(host);
     }
     const head=make('header'),logo=JYIcon('fish'),title=make('span','',filtered?'过滤明细':'评论详情');
@@ -178,7 +262,9 @@
     close.title='关闭';close.setAttribute('aria-label','关闭');close.append(JYIcon('close'));
     head.append(logo,title);
     if(filtered)head.append(make('b','',list.length+' 条'));
-    head.append(close);drawer.replaceChildren(head);
+    head.append(close);
+    if(filtered)head.append(batchControls(list));
+    drawer.replaceChildren(head);
     for(const r of list){
       const part=make('section'),ft=make('footer'),rule=options.lists[r.uid]?.rule;
       const user=make('div','user');user.append(make('b','',r.name));
@@ -187,7 +273,8 @@
         make('small','',[r.risk.strictReason,...r.risk.why].filter(Boolean).join(' · ')||'未命中过滤条件'));
       if(r.risk.hide){
         const reveal=action(override.has(r.key)?'重新隐藏':'只显示这条',()=>{
-          if(override.has(r.key))override.delete(r.key);else override.add(r.key);drawer.close();refresh();
+          if(override.has(r.key))override.delete(r.key);else override.add(r.key);
+          drawer.close();applyVisibility();
         },'reveal');
         reveal.prepend(JYIcon('eye'));ft.append(reveal);
       }
@@ -206,55 +293,74 @@
       x.el.removeAttribute('data-jy-hide');
       const t=x.body.querySelector('[data-jy-trigger]');if(t)t.hidden=true;
     }
-    if(bar)bar.hidden=true;
-    drawer?.close();hidden=0;
+    bar?.remove();bar=null;summary=null;
+    drawer?.close();hidden=matched=0;entries=[];lastBody=null;lastTitle=null;
+    resetWatches();
   }
   function checkVideo(){
     if(video===J.video())return;
-    restore();video=J.video();entries=[];override.clear();counted.clear();removed.clear();showing=false;resetWatches();schedule();
+    restore();video=J.video();batch={};override.clear();counted.clear();removed.clear();showing=false;schedule();
   }
-  function resetWatches(){observer.disconnect();observed=new WeakSet()}
+  function resetWatches(){observer.disconnect();observed=new WeakSet();pendingRoots.clear()}
+  const inputs=['el','key','uid','rid','thread','root','name','text','level','sign','avatar','ctime','owner','pin'];
+  function unchanged(row,i){
+    const previous=entries[i];
+    return inputs.every(key=>row[key]===previous[key]);
+  }
   function refresh(){
-    if(!options)return;
-    checkVideo();dirty=false;
-    if(!options.enabled||!video){restore();resetWatches();return}
-    if(++runs%40===0)resetWatches();
+    if(!options||!chrome.runtime?.id)return;
+    checkVideo();clearTimeout(timer);timer=0;dirty=false;pendingRoots.clear();
+    if(!options.enabled||!video){restore();return}
     const host=document.querySelector('#commentapp bili-comments, bili-comments');
-    const app=watch(host?.shadowRoot),feed=app?.querySelector('#feed');
-    if(!feed){lastBody=null;entries=[];hidden=0;bar?.remove();drawer?.close();return}
+    const app=watch(host),feed=app?.querySelector('#feed');
+    if(!feed){if(lastBody)restore();return}
     lastBody=feed;
     ensureBar(feed);
     const next=[];
     for(const thread of feed.querySelectorAll('bili-comment-thread-renderer')){
-      const area=watch(thread.shadowRoot);if(!area)continue;
+      const area=watch(thread);if(!area)continue;
       const r=getRow(area.querySelector('bili-comment-renderer'),'',thread);
       if(r)next.push(r);
       for(const container of area.querySelectorAll('bili-comment-replies-renderer')){
-        const body=watch(container.shadowRoot);if(!body)continue;
+        const body=watch(container);if(!body)continue;
         for(const x of body.querySelectorAll('bili-comment-reply-renderer')){
           const child=getRow(x,r?.rid||'reply',thread);
           if(child)next.push(child);
         }
       }
     }
-    entries=next.filter(r=>!removed.has(r.rid));
-    for(const r of next)if(removed.has(r.rid))r.el.setAttribute('data-jy-hide','');
+    const rows=removed.size?next.filter(r=>!removed.has(r.rid)):next;
+    if(removed.size)for(const r of next)if(removed.has(r.rid))r.el.toggleAttribute('data-jy-hide',true);
     const title=document.querySelector('#viewbox_report h1,h1.video-title')?.textContent||document.title.split('_哔哩哔哩')[0];
-    const analysis=J.analyze(entries,options,title);
-    let matches=0,added=0;hidden=0;
-    entries.forEach((r,i)=>{
-      const risk=r.risk=analysis[i];
-      rowUI(r);
-      const hide=risk.hide&&!showing&&!override.has(r.key);
-      if(risk.hide)matches++;
+    if(lastTitle!==title||rows.length!==entries.length||!rows.every(unchanged)){
+      const analysis=J.analyze(rows,options,title);
+      entries=rows;lastTitle=title;matched=0;
+      entries.forEach((r,i)=>{
+        r.risk=analysis[i];
+        if(r.risk.hide)matched++;
+      });
+    }
+    for(const r of entries)rowUI(r);
+    applyVisibility();
+  }
+  function togglePeek(){
+    if(!bar)return;
+    showing=!showing;
+    applyVisibility();
+  }
+  function applyVisibility(){
+    let added=0;
+    hidden=0;
+    for(const r of entries){
+      const hide=r.risk.hide&&!showing&&!override.has(r.key);
       if(hide){
         hidden++;
         if(!counted.has(r.key)){counted.add(r.key);added++}
       }
       r.el.toggleAttribute('data-jy-hide',hide);
-    });
-    bar.hidden=!matches;
-    summary.textContent=showing?'禁渔期 · 正在显示 '+matches+' 条命中评论':'禁渔期 · 已隐藏 '+hidden+' 条评论';
+    }
+    bar.hidden=!matched;
+    summary.textContent=showing?'禁渔期 Aggro · 正在显示 '+matched+' 条命中评论':'禁渔期 Aggro · 已隐藏 '+hidden+' 条评论';
     bar.shadowRoot.getElementById('peek').textContent=showing?'恢复过滤':'临时显示';
     if(added)chrome.runtime.sendMessage({kind:'count',count:added}).catch(()=>{});
   }
@@ -263,27 +369,32 @@
     timer=setTimeout(()=>{timer=0;refresh()},145);
   }
   function wake(){
-    if(!chrome.runtime?.id){clearInterval(pendingPass);resetWatches();restore();return}
+    if(!chrome.runtime?.id){clearInterval(pendingPass);clearTimeout(timer);restore();return}
     if(document.hidden)return;
     checkVideo();
-    if(options?.enabled&&(dirty||!lastBody?.isConnected||!bar?.isConnected||
-       lastBody.querySelectorAll('bili-comment-thread-renderer').length!==entries.filter(e=>!e.root).length))schedule();
+    if(options?.enabled&&video&&(dirty||!lastBody?.isConnected||!bar?.isConnected||
+       [...pendingRoots].some(host=>host.shadowRoot)))schedule();
   }
   J.drop=rid=>{if(rid)removed.add(rid);schedule()};
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)schedule()});
   window.addEventListener('pageshow',schedule);
   window.addEventListener('popstate',schedule);
-  chrome.storage.onChanged.addListener(async(changes,area)=>{
-    if(area==='local'&&(changes.options||changes.lists)){
-      options=await J.settings();showing=false;override.clear();drawer?.close();refresh();
+  chrome.storage.onChanged.addListener((changes,area)=>{
+    if(area==='local'&&options&&(changes.options||changes.lists)){
+      if(changes.options)options={...J.defaults,...changes.options.newValue,lists:options.lists};
+      if(changes.lists)options.lists=changes.lists.newValue||{};
+      lastTitle=null;showing=false;override.clear();
+      if(changes.options||!drawer?.querySelector('.batch'))drawer?.close();
+      refresh();
+      if(!batch.busy)refreshDetails();
     }
   });
   chrome.runtime.onMessage.addListener((m,sender,reply)=>{
     if(sender.id!==chrome.runtime.id||!sender.url?.startsWith(chrome.runtime.getURL('popup.html')))return;
     if(m.kind==='status'||m.kind==='peek'){
       checkVideo();
-      if(m.kind==='peek'&&options?.enabled){showing=!showing;refresh()}
-      reply({video,seen:options?.enabled?entries.length:0,hidden,matched:options?.enabled?entries.filter(r=>r.risk.hide).length:0,showing});
+      if(m.kind==='peek'&&options?.enabled)togglePeek();
+      reply({video,seen:entries.length,hidden,matched,showing});
     }
   });
   J.settings().then(o=>{options=o;refresh();pendingPass=setInterval(wake,1800)});

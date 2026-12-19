@@ -1,0 +1,17 @@
+禁渔期 Aggro
+
+Original work: 禁渔期 v1.2.1
+Copyright 2026 ueboxai contributors
+https://github.com/ueboxai/bilibili-jinyuqi
+Base commit: 967ba1037b6cd49cfde3432e8b13e2b79fa8f880
+
+Modified and independently maintained by antidemosthenes.
+https://github.com/antidemosthenes/bilibili-jinyuqi
+
+This fork adds stricter optional local filtering, delayed rendering fixes,
+localized video support, one-click local account blocking with undo,
+account list pagination and JSON backups. It also updates review safeguards,
+memory use, extension identity, documentation, tests and the release process.
+The upstream maintainers do not publish this fork. No endorsement is implied.
+
+Distributed under the Apache License, Version 2.0. See LICENSE.

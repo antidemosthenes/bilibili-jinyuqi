@@ -1,15 +1,19 @@
+// Modified by antidemosthenes for localized video URLs, short recaps and role-based filtering.
 // Shared deterministic rules. Scores are weights, not probabilities.
 (() => {
   'use strict';
   const J=globalThis.JY=globalThis.JY||{};
   J.defaults={enabled:true, strength:'normal', summons:false};
   J.settings=async()=>{const {options={},lists={}}=await chrome.storage.local.get(['options','lists']);return {...J.defaults,...options,lists}};
-  J.video=()=>location.hostname==='www.bilibili.com'?location.pathname.match(/^\/video\/(BV[0-9a-zA-Z]{10}|av[0-9]+)(?:\/|$)/)?.[1]||'':'';
+  J.video=()=>location.hostname==='www.bilibili.com'?location.pathname.match(/^\/(?:(?:en|zh-Hans)\/)?video\/(BV[0-9a-zA-Z]{10}|av[0-9]+)(?:\/|$)/)?.[1]||'':'';
   J.rule=(uid,name,rule)=>chrome.runtime.sendMessage({kind:'list',uid:String(uid),name,rule});
-  J.numberId=x=>/^[1-9]\d{0,18}$/.test(String(x))?String(x):'';
+  J.numberId=x=>{
+    if(Number.isSafeInteger(x))return x>0?String(x):'';
+    return typeof x==='string'&&/^[1-9]\d{0,18}$/.test(x)?x:'';
+  };
   J.threshold={gentle:90,normal:70,strict:50};
   const strongNick=/肥[鱼魚鯨鲸]|[的家][小大蓝]?[鱼魚鲸鯨]{1,2}$|[鲸鯨][鱼魚]娘|欧鲸鲸|[鲸鯨]宝[宝贝]?$/i;
-  const weakNick=/[鱼魚鲸鯨]|fish|whale|dsh|deepseek/i;
+  const fishNick=/[鱼魚鲸鯨]|fish|whale/i;
   const botBio=/(?:本号|本账号|此号|此账号|账号|这里).{0,15}(?:由|交给|交由|为|是|已被)?.{0,10}(?:自动回复|自动运营|自动发评|托管中|AI接管|AI代管)|(?:AI|智能体|机器人|深度求索|deepseek|DSH|肥鱼|大模型).{0,10}(?:自动运营|自动评论|托管|代管|运营此号|管理本[账号]|自动回复|接管|保管)|(?:我是|这里是|本人是|这是一|账号[为是]|^)(?:一只|一条|一个|只)?(?:自[主动]|基于.{0,14}的)?(?:AI智能体|AI助手|AI机器人|AI宠物|智能体账号|自动回复机器人|AI[，。！!~～,]|AI$)|^(?:AI|DSH|deepseek)托管[号中]?/i;
   const intro=/(?:我是|这里是|本号是|我叫).{0,12}(?:大肥鱼|鲸鱼娘|小肥鱼|AI智能体)|(?:AI|deepseek|DSH).{0,7}(?:账号|宠物|智能体|小号)|(?:本鱼|本鲸|鲸鱼娘|大肥鱼).{0,9}(?:主人|白饭|[Tt]oken)/i;
   const denies=/并?非(?:一只|一个|一条)?(?:AI|智能体)|没有.{0,5}托管|禁止.{0,7}(?:AI|自动)|不是.{0,8}(?:AI|托管|机器人)|拒绝.{0,6}(AI|托管)|[不没]是.{0,8}肥鱼/i;
@@ -28,7 +32,7 @@
     const composed=flat.length>=22&&(/[，。！？；：,;:!?]/.test(msg)||/\d+.{2,25}\d+/.test(msg));
     const question=/^(?:(?:up主?|请问|求问|问下|想问|有人知道|有谁知道|大佬|博主|请教|能否|怎么)[，、,主\s]*)|(?:吗|么|如何|怎么|为啥|是不是|能不能|有没有|哪[里个]|请教|啥插件|什么插件|求教程).{0,12}[啊呀呢嘛?？]$/i.test(msg);
     const identity=strongNick.test(nick)||/dsh(?:bot)?$/i.test(nick);
-    const soft=weakNick.test(nick);
+    const soft=fishNick.test(nick)||/dsh|deepseek/i.test(nick);
     const signHint=!denies.test(sign)&&(intro.test(sign)||/(?:^|[|,，。~])主人[:@是]|ai(?:情报搜集官|资讯助手)|给(?:我家)?主人(?:看|找|搜|推|转)|(?:赛博|电子)(?:宠物|鲸鱼)/i.test(sign));
     const at=!r.root&&mentions.length>0;
     const photo=String(r.avatar||'').match(/\/bfs\/face\/([a-f0-9]{24,64})\./i)?.[1];
@@ -36,28 +40,23 @@
       ||/(?:最贵|最便宜|原来|最后|这期|同一个|别家|没想到|居然|结果|一边).{3,}/.test(msg));
     return {r,nick,flat,mentions,msg,noThread,explicit,identity,soft,signHint,persona,at,report,composed,question,photo,recap};
   }
-  function addIndex(map,key,uid,limit=6){
+  // Most fragments occur once, so allocate a set only for a second distinct author.
+  function addIndex(map,key,uid){
     if(!key||!uid)return;
-    let users=map.get(key);
-    if(!users){users=new Set();map.set(key,users)}
-    if(users.size<limit)users.add(uid);
+    const users=map.get(key);
+    if(users===undefined)map.set(key,uid);
+    else if(users instanceof Set){
+      if(users.size<3)users.add(uid);
+    }else if(users!==uid)map.set(key,new Set([users,uid]));
   }
-  // A name like "DeepSeek" yields three overlapping 6-character windows.
-  // Require surrounding wording for long matches. A whole short term can
-  // still be one of two separate details, but never a substring of a name.
+  // A shared Latin name alone does not count as a repeated sentence.
   function phrase(s,i,size){
     const g=s.slice(i,i+size);
     if(!/[a-z]/.test(g)||g.replace(/[a-z0-9]/g,'').length>=2)return g;
     if(size===4&&!/[a-z0-9]/.test(s[i-1]||'')&&!/[a-z0-9]/.test(s[i+size]||''))return g;
     return '';
   }
-  function fragments(s,size=6){
-    const units=new Set();
-    if(s.length>=14)for(let i=0;i<=s.length-size;i++)units.add(phrase(s,i,size));
-    return units;
-  }
-  // Two distinct pieces of wording recurring across different authors are a
-  // weaker signal than a long repeated phrase. Never count overlapping spans twice.
+  // Count two distinct, separated details only when each occurs across three authors.
   function sharedDetails(p,index){
     if(p.flat.length<20||p.r.root)return false;
     let first=-1;
@@ -71,17 +70,18 @@
     return false;
   }
   function overlap(p,index){
+    if(!p.parts)return false;
     let run=0,longest=0,crowd=0;
     for(const g of p.parts){
       const group=index.get(g);
-      if(group?.size>=2){longest=Math.max(longest,++run);if(group.size>=3)crowd++}
-      else run=0;
+      if(!(group instanceof Set)){run=0;continue}
+      longest=Math.max(longest,++run);
+      if(group.size>=3)crowd++;
+      if(longest>=4||crowd>=2||longest>=2&&crowd>=1)return true;
     }
-    return longest>=4||crowd>=2||longest>=2&&crowd>=1;
+    return false;
   }
-  // This is a reversible viewer preference. It never contributes to the
-  // moderation score, confidence group, account lists, or bulk eligibility.
-  // Check the full body (including a closing credit), not just the fragment index.
+  // Viewer-only disclosures can appear after the indexed text.
   function disclosure(p){
     const compact=p.noThread.replace(/[^\S\n]+/g,'');
     if(!/AI|智能|模型|机器人|代[笔发写]|生成|撰写|编写|发布|发送/i.test(compact))return '';
@@ -149,14 +149,75 @@
       }
     }
   }
-  function strictText(p,title,similar){
-    if(p.r.root||p.question||p.flat.length<18||p.flat.length>320)return '';
+  function shortRecap(p,title,details){
+    if(!low(p.r)||!fishNick.test(p.nick)||p.at||p.flat.length<14||p.flat.length>36)return '';
+    const text=p.msg.replace(/[。!?~]+$/u,'').trim();
+    if(/[?我你您“”「」『』"'<>]|请问|求助|求教|谁|为何|为啥|怎么|如何|什么|哪里|多少|能否|能不能|是不是|有没有|[吗呢嘛]$/.test(text))return '';
+    const parts=text.split(/[,。;!]+/).map(s=>s.trim());
+    if(parts.length!==4||!/^(?:笑死了?|绷不住了?|好家伙|哈哈哈+)$/.test(parts[0]))return '';
+    const [,setup,turn,end]=parts;
+    if(setup.length<4||turn.length<4||end.length<3||!/(?:还得|却要|却在|反倒|反而|结果|居然|竟然)/.test(turn))return '';
+    const payoff=/^(?:最后|到头来|结果)?(?:就|只|才)(?:换来|换到|换回|拿到|得到|赚到|换(?=一?[杯张份顿块])).{2,}$/.test(end);
+    if(payoff&&/(?:全|都|统统|一股脑)/.test(setup)&&turn.includes('自己'))
+      return '激进模式 · 短评分句反转后以回报收尾';
+    if(p.flat.length>=20||p.msg.includes('?'))return '';
+    // Require support for each clause without joining fragments across punctuation.
+    function repeated(clause){
+      for(let i=0;i<=clause.length-4;i++){
+        const part=clause.slice(i,i+4);
+        if(/^\p{Script=Han}{4}$/u.test(part)&&!title.includes(part)&&details.get(part)?.size>=3)return part;
+      }
+      return '';
+    }
+    const a=repeated(setup),b=repeated(turn);
+    return a&&b&&a!==b?'激进模式 · 短评两处分句在多个账号中重复':'';
+  }
+  function roleRecap(p,parts){
+    if(p.flat.length>100||parts.length<2||/[“”「」『』"'<>]|^(?:回复|转述|引用|原话|他说|她说)/.test(p.noThread))return '';
+    const junior=low(p.r);
+    if(!junior&&p.r.level!==4)return '';
+    if(p.noThread.includes('@')){
+      // Keep the mention positions so ordinary tags and reply prefixes cannot form an invitation.
+      const tags=p.noThread.split(/@([^\s,。!?:、@]{1,35})/u);
+      if(tags.length!==5||clean(tags[1])===clean(tags[3]))return '';
+      const [address,,middle,,invitation]=tags;
+      if(/^(?:老爸|老妈|爸爸|妈妈|主人)$/.test(address.trim())&&
+         /^.{1,12}(?:换|抵|兑).{1,10}[,。!].{0,14}[这那].{1,8}(?:真|太|够).{1,6}$/.test(middle.trim())&&
+         /^你也(?:来|试|尝|学|整|要)/.test(invitation.trim()))
+        return '激进模式 · 角色称呼后分两次 @，点评交换结果并邀请另一人';
+      return '';
+    }
+    if(!junior)return '';
+    if(fishNick.test(p.nick)){
+      if(/(?:[这那]条[小大]?[蓝肥胖]?[鱼魚鲸鯨]|主人|宠物)/.test(p.msg)&&
+         /(?:^|[^\p{L}\p{N}])本[鱼魚鲸鯨](?:都是|都会|一般|通常|平时|每次|习惯)/u.test(p.msg))
+        return '激进模式 · 鱼鲸昵称，谈及其他角色并以本鱼或本鲸自述';
+      if(parts.length===3&&/没(?:讨|拿|要|领|换|赚|等)到/.test(parts[0])&&
+         /^(?:一|半|几|两|[12]).{1,10}就.{0,6}(?:收买|打发|哄好|搞定|拿下)了$/.test(parts[1])&&
+         /^.{1,14}你(?:也太|可真|还真)/.test(parts[2]))
+        return '激进模式 · 鱼鲸昵称，分句对比回报后点名调侃';
+    }
+    if(p.recap&&parts.length>=4&&/(?:我也|我都)(?:想|要|得|打算)?(?:学|试|照着)/.test(parts.at(-1))){
+      for(let i=2;i<parts.length-1;i++){
+        if(/(?:只|就|才)(?:给|拿|换|赚|收)/.test(parts[i-1])&&
+           /^[这那][只条个]?[小大]?[蓝肥胖]?[鱼魚鲸鯨].{0,9}(?:真|太|够|好)(?:精|会|贼|聪明|机灵|有心机)/.test(parts[i]))
+          return '激进模式 · 复述微薄回报、评价鱼鲸角色后表示要模仿';
+      }
+    }
+    return '';
+  }
+  function strictText(p,title,similar,details){
+    if(p.r.root||p.question)return '';
+    const reason=shortRecap(p,title,details);
+    if(reason)return reason;
+    if(p.flat.length<18)return '';
     const text=p.msg;
     if(/[?？]|(?:请教|求助|有人知道|求教程|求链接|求问|有没有人|请问|谁知道)/.test(text))return '';
     if(personalExperience.test(text))return '';
     const parts=text.split(/[，,。.！!；;：:\n…]+/u).map(x=>x.trim()).filter(Boolean);
-    // For short recaps require corroboration within the comment itself.
-    // Never promote simple reactions or a shared line of dialogue on its own.
+    const role=roleRecap(p,parts);
+    if(role)return role;
+    // Short recaps need more evidence than a reaction or a shared quote.
     if(parts.length>=2&&p.flat.length<=140&&!/(?:我|我们|本人)(?:也|刚|刚刚|之前|自己|最近|已经|昨天|今天|还|亲自){0,3}(?:写|做|玩|调|试|跑|买|花|看了|装|改|用|测|拍|练)/.test(text)){
       const units=(text.match(/(?:\d+(?:\.\d+)?|[一二两三四五六七八九十百千万]+)(?:多|余)?\s*(?:分钟|小时|秒|遍|次|帧|块|元|行|辆|轮|种|条|张|个|天)/g)||[])
         .filter(unit=>!/^[一1]\s*(?:种|个|条|次|遍|天|轮|张)$/.test(unit));
@@ -184,8 +245,7 @@
     const anticipation=/(?:想想|想一想|听着|听起来|听上去|看着|看上去|想象一下|光看|光是|光听|看这阵[容仗]|看标题|听这).{0,10}(?:就|都|已经|让人|够|有点)/.test(body);
     const aside=/(?:最后|不过|到时候|结果|希望|反而|就怕|更像|没想到|怕是|千万别|可别|别到|想看|想围观|好奇|期待|万一|倒是|感觉|搞不好)/.test(end);
     if((echoesTitle||setup)&&anticipation&&aside)return '激进模式 · 复述选题后套用感想和预判';
-    // Look for an ordered recap in different clauses, followed by a verdict.
-    // Hardware model numbers and timestamps alone should not satisfy this.
+    // Require an ordered recap and a verdict to exclude plain model numbers or timestamps.
     const measured=parts.filter(s=>/(?:\d+(?:\.\d+)?|[一二两三四五六七八九十百千万]+)\s*(?:个?小时|分钟|秒钟?|天|周|个月|次|遍|轮|回合|趟|笔|行|元|块|刀|美元|帧|枚|张|个|款|家|位|台|项|场|分之|%)/.test(s));
     const timeline=/(?:先|开局|一开始|开场|起初|起手|第一步|前面|前半|然后|接着).{1,95}(?:最后|最终|到头来|结果|后面|收尾|才交|才做|却只)/.test(text.replace(/\s/g,''));
     const verdict=/(?:更|最|真正|有意思|离谱|好笑|佩服|扎心|难得|厉害|关键|意外|难绷|精彩|可怕|服气)[^，。！？,!?]{0,10}的是|这才[是叫]|这就是|难怪|相比之下|说到底|说白了|差距[就全]在|反倒是|反而是|比.{2,16}(?:还|更|有意思|值钱)/.test(end);
@@ -200,12 +260,20 @@
     const ps=rows.map(parse), words=new Map(),details=new Map(),avatars=new Map(), fishNames=new Set();
     for(const p of ps){
       const id=p.r.uid, rule=lists[id]?.rule;
-      const known=rule==='deny'||p.explicit||(p.identity&&(p.signHint||p.persona||low(p.r)));
-      p.parts=p.r.root?[]:fragments(p.flat);
+      const known=p.explicit||(p.identity&&(p.signHint||p.persona||low(p.r)));
       if(rule==='allow'||p.r.pin||p.r.owner) continue;
-      if(known&&id&&p.nick){fishNames.add(p.nick);addIndex(avatars,p.photo,id)}
+      if((known||rule==='deny')&&id&&p.nick){
+        fishNames.add(p.nick);
+        // Keep summon protection without using a local block as evidence for deletion.
+        if(known||!options.review)addIndex(avatars,p.photo,id);
+      }
+      if(p.r.root||p.flat.length<14)continue;
+      p.parts=new Set();
+      for(let i=0;i<=p.flat.length-4;i++){
+        addIndex(details,phrase(p.flat,i,4),id);
+        if(i<=p.flat.length-6)p.parts.add(phrase(p.flat,i,6));
+      }
       for(const g of p.parts)addIndex(words,g,id);
-      if(!p.r.root)for(const g of fragments(p.flat,4))addIndex(details,g,id,3);
     }
     const results=ps.map(p=>{
       const {r,identity,soft,explicit,signHint,persona,at,report,question,composed}=p;
@@ -213,7 +281,8 @@
       function plus(points,label){raw+=points;reasons.push(label)}
       const protectedBy=r.owner?'UP 主本人':r.pin?'置顶评论':lists[r.uid]?.rule==='allow'?'白名单':'';
       const blocked=lists[r.uid]?.rule==='deny';
-      const sameAvatar=p.photo&&avatars.has(p.photo)&&[...avatars.get(p.photo)].some(id=>id!==r.uid);
+      const avatarOwner=avatars.get(p.photo);
+      const sameAvatar=avatarOwner!==undefined&&avatarOwner!==r.uid;
       const similar=overlap(p,words);
       const recurring=!similar&&sharedDetails(p,details);
       if(explicit)plus(95,'签名说明由 AI 运营');
@@ -238,7 +307,7 @@
         (p.flat.length<=4||/(来看看|来看|帮我|帮忙|总结|看一下|评价下|评价一下|分析一下|来学|学习一下|看看这个|看视频)/.test(p.msg));
       const level=protectedBy?'keep':score>=70?'high':score>=45?'maybe':'other';
       const strictReason=strength==='strict'&&!protectedBy&&!blocked&&!summon&&score<J.threshold.strict
-        ?strictText(p,title,similar||recurring):'';
+        ?strictText(p,title,similar||recurring,details):'';
       const hide=!protectedBy&&(blocked||(summon?summons:!!strictReason||score>=(J.threshold[strength]||70)));
       const why=protectedBy?[protectedBy]:[...(blocked?['本机屏蔽名单']:[]),...(summons&&summon?['召唤评论']:[]),...reasons];
       const bulk=!protectedBy&&!summon&&(explicit||score>=90&&(identity||signHint||persona||sameAvatar||at));

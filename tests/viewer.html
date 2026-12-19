@@ -1,0 +1,127 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Viewer regression tests</title>
+<pre id="results"></pre>
+<bili-comments></bili-comments>
+<script src="../禁渔期/engine.js"></script>
+<script src="../禁渔期/glyphs.js"></script>
+<script src="../禁渔期/profile.js"></script>
+<script>
+'use strict';
+const results=document.querySelector('#results');
+const feed=document.createElement('div');
+feed.id='feed';
+document.querySelector('bili-comments').attachShadow({mode:'open'}).append(feed);
+const listeners=[];
+let changeStorage,analyses=0;
+const analyze=JY.analyze;
+JY.analyze=(...args)=>{analyses++;return analyze(...args)};
+const runtime={id:'test',getURL:path=>'test://'+path,sendMessage:async()=>{},
+  onMessage:{addListener:fn=>listeners.push(fn)}};
+window.chrome={runtime,storage:{onChanged:{addListener(fn){changeStorage=fn}}}};
+JY.video=()=>'BV0000000000';
+JY.settings=async()=>({...JY.defaults,strength:'strict',lists:{}});
+function message(kind){
+  let status;
+  listeners[0]({kind},{id:runtime.id,url:runtime.getURL('popup.html')},s=>status=s);
+  return status;
+}
+function component(parent,tag,markup=''){
+  const host=document.createElement(tag);
+  host.attachShadow({mode:'open'}).innerHTML=markup;
+  parent.append(host);
+  return host;
+}
+function row(uid,name,level,text,footer=true){
+  const thread=component(feed,'bili-comment-thread-renderer');
+  const el=component(thread.shadowRoot,'bili-comment-renderer',footer?'<div id="footer"></div>':'');
+  const user=component(el.shadowRoot,'bili-comment-user-info',
+    '<div id="user-name"><a href="https://space.bilibili.com/'+uid+'">'+name+'</a></div><div id="user-level"><img></div>');
+  if(level!==null)user.shadowRoot.querySelector('img').setAttribute('src','level_'+level+'.svg');
+  const rich=document.createElement('bili-rich-text');
+  el.shadowRoot.append(rich);
+  const fill=value=>{rich.attachShadow({mode:'open'}).innerHTML='<span id="contents">'+value+'</span>'};
+  if(text)fill(text);
+  return {el,thread,user,fill};
+}
+</script>
+<script src="../禁渔期/viewer.js"></script>
+<script>
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const hidden=r=>getComputedStyle(r.el).display==='none';
+let failures=0;
+function check(condition,label){
+  if(!condition)failures++;
+  results.textContent+=(condition?'PASS ':'FAIL ')+label+'\n';
+}
+(async()=>{
+  const a=row(1,'甲',2,'笑死，层层转包弄出一屏故障，最后穿别人的外套去讨零食，结果一杯果汁就打发了。');
+  const b=row(2,'阿鱼在海边',3,'好难，活都分出去，锅还得自己背，就换杯果汁');
+  await wait(350);
+  check(message('status').seen===2&&!hidden(a)&&!hidden(b),'Two below-threshold comments stay visible');
+  const c=row(3,'丙',6,'层层转包弄出一屏故障，活都分出去，锅还得自己背');
+  await wait(350);
+  check(hidden(a)&&hidden(b)&&message('status').hidden===2,'New thread triggers rescoring of earlier rows');
+  const before=analyses;
+  message('peek');
+  check(!hidden(a)&&!hidden(b)&&message('status').hidden===0,'Temporary reveal works');
+  message('peek');
+  check(hidden(a)&&hidden(b),'Restoring filters works');
+  a.el.shadowRoot.querySelector('style[data-jy-ui]').remove();
+  await wait(350);
+  check(hidden(a),'Re-rendered row recovers its missing hide style');
+  check(analyses===before,'Peek and style repair reuse scores');
+  c.thread.remove();
+  const d=row(4,'丁家的肥鱼',2,'今天下雨了',false);
+  await wait(350);
+  check(!hidden(a)&&!hidden(b)&&message('status').hidden===1&&hidden(d),'Match without footer is actually hidden');
+  const e=row(5,'戊家的肥鱼',null,'这次天气很好');
+  await wait(350);
+  check(!hidden(e),'Unknown level initially stays visible');
+  e.user.shadowRoot.querySelector('img').src='level_3.svg';
+  await wait(350);
+  check(hidden(e),'Late level badge triggers rescoring');
+  const f=row(6,'己',6,'');
+  await wait(350);
+  f.fill('本评论由 AI 生成。');
+  await wait(2300);
+  check(hidden(f),'Late rich-text shadow root is discovered');
+  const replies=component(f.thread.shadowRoot,'bili-comment-replies-renderer');
+  const reply=document.createElement('bili-comment-reply-renderer');
+  replies.shadowRoot.append(reply);
+  await wait(350);
+  const body=reply.attachShadow({mode:'open'});
+  component(body,'bili-comment-user-info','<div id="user-name"><a href="https://space.bilibili.com/7">庚</a></div>');
+  component(body,'bili-rich-text','<div id="contents">本回复由 AI 生成。</div>');
+  await wait(2300);
+  check(getComputedStyle(reply).display==='none'&&message('status').hidden===4,'Delayed reply is hidden with unchanged thread count');
+  for(const locale of ['en','zh-Hans']){
+    const link=e.user.shadowRoot.querySelector('a');
+    link.removeAttribute('href');
+    await wait(350);
+    check(!hidden(e),'Incomplete profile link clears stale visibility');
+    link.href='//space.bilibili.com/'+locale+'/5';
+    await wait(350);
+    check(hidden(e),'Localized profile link restores filtering for '+locale);
+  }
+  const recap=row(8,'小鲸去看海',3,'好家伙，任务全发出去，残局却要自己收，只拿到两张券？');
+  const question=row(9,'小鱼去看海',3,'请问，任务都做完了，奖励还得自己领，就换一张券吗？');
+  await wait(350);
+  check(hidden(recap)&&!hidden(question),'Short rhetorical recap is hidden while a genuine question stays visible');
+  changeStorage({lists:{newValue:{8:{rule:'allow'}}}},'local');
+  check(!hidden(recap),'List changes invalidate prior scores');
+  changeStorage({options:{newValue:{enabled:false}}},'local');
+  check(!hidden(d)&&message('status').seen===0&&!document.querySelector('bili-comments').shadowRoot.querySelector('#jy-bar'),'Pause clears viewer state');
+  changeStorage({options:{newValue:{enabled:true,strength:'strict'}}},'local');
+  check(hidden(d)&&!hidden(recap),'Resume rescans with the current whitelist');
+  const invite=row(10,'观众甲',4,'老爸 <a>@树林</a> 贴纸换鲜果汁，小队长这笔生意真行 <a>@小海</a> 你也来一份');
+  await wait(350);
+  check(hidden(invite),'Role-based recap with two linked mentions is hidden');
+  changeStorage({options:{newValue:{enabled:true,strength:'normal'}}},'local');
+  check(!hidden(invite),'Standard mode restores the same linked comment');
+  feed.replaceChildren();
+  await wait(350);
+  check(message('status').matched===0&&message('status').seen===0,'Removing all threads clears counts');
+  results.dataset.failures=failures;
+})();
+</script>

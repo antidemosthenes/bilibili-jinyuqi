@@ -1,18 +1,18 @@
 {
-  "name": "bilibili-jinyuqi",
-  "version": "1.2.1",
+  "name": "bilibili-jinyuqi-aggro",
+  "version": "1.3.0",
   "private": true,
-  "description": "在本机过滤 B 站视频下的疑似机器人评论。",
+  "description": "禁渔期 Aggro 在激进档额外过滤模板短评和角色口吻的复述。由 antidemosthenes 基于 ueboxai 的禁渔期修改。",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ueboxai/bilibili-jinyuqi.git"
+    "url": "git+https://github.com/antidemosthenes/bilibili-jinyuqi.git"
   },
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test tests/rules.cjs tests/strict.cjs",
-    "build": "python scripts/package.py"
+    "test": "node --test tests/*.cjs",
+    "build": "uv run --no-project scripts/package.py"
   }
 }

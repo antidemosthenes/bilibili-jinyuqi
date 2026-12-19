@@ -3,14 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>禁渔期</title>
+<!-- Modified by antidemosthenes for the independent Aggro fork. -->
+<title>禁渔期 Aggro</title>
 <link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="popup.css">
 </head>
 <body>
 <header>
   <img src="mark.svg" width="27" height="27" alt="">
-  <h1>禁渔期</h1>
+  <h1>禁渔期 Aggro</h1>
   <label class="switch"><span id="switchLabel">本地过滤</span>
     <input type="checkbox" role="switch" id="enable" aria-label="启用本地过滤"><i></i>
   </label>
@@ -51,10 +52,17 @@
   <div class="title">
     <button id="back" aria-label="返回设置" title="返回设置" data-icon="back"></button>
     <h2>屏蔽与白名单</h2>
+    <button id="importLists" class="text" title="从 JSON 导入，仅新增账号">导入</button>
+    <button id="exportLists" class="text" title="将全部名单保存为 JSON">导出</button>
+    <input id="listFile" type="file" accept=".json,application/json" hidden>
   </div>
-  <small>名单保存在本机。白名单账号的评论受删除保护。</small>
+  <small>白名单账号受删除保护。导入时保留本机已有规则。</small>
+  <small id="transferStatus" role="status"></small>
   <label class="search" data-icon="search"><input type="search" id="search" placeholder="搜索昵称或 UID" aria-label="搜索名单"></label>
   <div id="names"></div>
+  <nav id="rosterPages" aria-label="名单分页" hidden>
+    <button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button>
+  </nav>
 </main>
 <footer><span id="total"></span><span id="version"></span></footer>
 <div id="err" role="alert" hidden></div>

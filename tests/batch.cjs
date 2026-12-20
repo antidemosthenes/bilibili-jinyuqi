@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+require('../禁渔期/engine.js');
 const source = fs.readFileSync(__dirname+'/../禁渔期/worker.js','utf8');
 const popup='chrome-extension://test/popup.html';
 
@@ -34,6 +35,84 @@ const block = (...accounts) => ({kind:'blockBatch',accounts});
 const undo = batch => ({kind:'undoBatch',batch});
 const entry = uid => ({uid,name:'观众'+uid});
 const manual = (uid,rule) => ({kind:'list',...entry(uid),rule});
+
+function analyzeRows(rows,summons=true){
+  const risks=JY.analyze(rows,{strength:'strict',summons});
+  return rows.map((r,i)=>({...r,key:r.rid||r.uid+'|'+r.text,risk:risks[i]}));
+}
+
+test('仅召唤的作者不屏蔽，另有命中评论的作者和机器人的回复分别按 UID 屏蔽一次',async()=>{
+  const w=worker();
+  const rows=analyzeRows([
+    {...entry('1'),text:'@云的肥鱼 帮我总结一下',rid:'99'},
+    {...entry('1'),text:'本评论由 AI 生成。'},
+    {...entry('2'),name:'云的肥鱼',text:'本回复由 AI 生成。',root:'99'},
+    {...entry('3'),text:'@DeepSeek'},
+    {...entry('4'),text:'@豆包 帮忙分析一下这段视频'},
+    {...entry('1'),text:'本评论由 AI 自动生成。'},
+    {...entry('3'),text:'@云的肥鱼 帮我总结'}
+  ]);
+  assert.ok(rows.every(r=>r.risk.hide));
+  assert.deepEqual(rows.map(r=>r.risk.summon),[true,false,false,true,true,false,true]);
+  const candidates=JY.batchCandidates(rows);
+  const accounts=JY.batchAccounts(candidates,rows,w.lists);
+  assert.deepEqual([...accounts],[['1','观众1'],['2','云的肥鱼']]);
+  assert.deepEqual(JY.batchAccounts(candidates,[...rows].reverse(),w.lists),accounts);
+  const {count,batch}=await w.send(block(...Array.from(accounts,([uid,name])=>({uid,name}))));
+  assert.equal(count,2);
+  assert.deepEqual(Object.keys(w.lists),['1','2']);
+  assert.equal((await w.send(undo(batch))).count,2);
+  assert.deepEqual(w.lists,{});
+});
+
+test('只处理明细中仍然命中的非召唤评论，延迟加载的置顶和 UP 主标记仍保护整个账号',()=>{
+  const [candidate,caller,late]=analyzeRows([
+    {...entry('1'),text:'本评论由 AI 生成。'},
+    {...entry('1'),text:'@Claude 帮我总结'},
+    {...entry('2'),text:'本评论由 AI 生成。'}
+  ]);
+  const candidates=JY.batchCandidates([caller,candidate]);
+  const ids=(current,lists={})=>[...JY.batchAccounts(candidates,current,lists).keys()];
+  assert.deepEqual([...candidates],[[candidate.key,'1']]);
+  assert.deepEqual(ids([candidate]),['1']);
+  assert.deepEqual(ids([candidate,caller,late]),['1']);
+  assert.deepEqual(ids([caller]),[]);
+  assert.deepEqual(ids([candidate],{1:{rule:'allow'}}),[]);
+  assert.deepEqual(ids([candidate],{1:{rule:'deny'}}),[]);
+  assert.deepEqual(ids([{...candidate,risk:caller.risk}]),[]);
+  assert.deepEqual(ids([{...candidate,uid:'4'}]),[]);
+  assert.equal(JY.batchAccounts(JY.batchCandidates([caller]),[caller,candidate],{}).size,0);
+  for(const protectedRow of [{...caller,pin:true},{...caller,owner:true}]){
+    assert.deepEqual(ids([candidate,protectedRow]),[]);
+  }
+});
+
+test('召唤开关仍控制显示，普通讨论、朋友和回复前缀不算召唤',()=>{
+  const [caller]=analyzeRows([{...entry('1'),text:'@DeepSeek 帮我总结一下'}],false);
+  assert.equal(caller.risk.summon,true);
+  assert.equal(caller.risk.hide,false);
+  const ordinary=analyzeRows([
+    {...entry('1'),text:'今天用 DeepSeek 写了一份总结'},
+    {...entry('2'),text:'@DeepSeek测评 帮我总结'},
+    {...entry('3'),text:'@老同学 来看看'},
+    {...entry('4'),text:'回复 @DeepSeek : 帮我总结',root:'99'},
+    {...entry('5'),text:'@豆包 分析得很有道理'}
+  ]);
+  assert.ok(ordinary.every(r=>!r.risk.summon&&!r.risk.hide));
+});
+
+test('超过隐藏分数线的分析和解释请求仍按召唤处理',()=>{
+  for(const text of ['@DeepSeek 分析下这段视频为什么会翻车','@豆包 给我解释一下这个故事的结局',
+                     '@ＣｈａｔＧＰＴ，能不能讲讲这个视频里面发生了什么']){
+    const input=[{...entry('1'),level:2,text}];
+    const rows=analyzeRows(input);
+    const {risk}=rows[0];
+    assert.ok(risk.score>=JY.threshold.strict,text);
+    assert.ok(risk.summon&&risk.hide,text);
+    assert.equal(JY.batchCandidates(rows).size,0);
+    assert.equal(analyzeRows(input,false)[0].risk.hide,false);
+  }
+});
 
 test('导入按 UID 合并，保留本机选择和撤销记录，不导入外部批次标记',async()=>{
   const w=worker({1:{name:'原账号',rule:'allow'}});

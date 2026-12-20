@@ -12,6 +12,49 @@ const row = (id, text, level = 6) => ({
   name: '观众' + id, text, level
 });
 
+const filmComments=[
+  row(0,'@朋友 几年前看过海边车站的夜场[笑哭]，后来重看小镇邮局才发现主演变了',6),
+  row(0,'我觉得这个故事讲的是离别，海边车站的灯一直亮着，等她再走进小镇邮局，这才是她真正想回去的地方。',5),
+  row(0,'我也说一下自己的看法吧，海边车站那场戏反差很大。导演在小镇邮局反而是用了暖色，和前面完全不同。',6),
+  row(0,'@小夏 能不能讲讲《海边车站》和更早的《小镇邮局》？当年总把两部电影搞混，记得很清楚。',6)
+];
+const neighbors=[
+  row(1,'看完海边车站之后我才去找小镇邮局的原著。'),
+  row(2,'小镇邮局比想象的安静很多，海边车站也很特别。')
+];
+
+test('高等级账号讨论相同话题时，两个短片段降权且不触发激进总结规则',()=>{
+  for(const [i,post] of filmComments.entries()){
+    const rows=[post,...neighbors];
+    const original=[50,23,23,50][i];
+    assert.equal(analyze(rows,{review:true})[0].score,original);
+    for(const strength of ['gentle','normal','strict']){
+      const [result]=analyze(rows,{strength});
+      assert.ok(result.why.includes('多处措辞反复出现'));
+      assert.equal(result.similar,false);
+      assert.equal(result.score,original-9);
+      assert.equal(result.strictReason,'');
+      assert.equal(result.hide,false);
+    }
+  }
+  const tagged={...filmComments[1],text:'@同伴 '+filmComments[1].text};
+  assert.equal(analyze([tagged,...neighbors],strict)[0].hide,false);
+});
+
+test('长句重复、标题复述及其他账号线索仍可触发激进过滤',()=>{
+  const [mention,review]=filmComments;
+  const copy=row(3,'故事讲的是离别，海边车站的灯一直亮着。');
+  const [long]=analyze([review,copy],strict);
+  assert.equal(long.similar,true);
+  assert.equal(long.hide,true);
+  assert.equal(analyze([review,...neighbors],strict,'我觉得这个故事讲的是离别')[0].hide,true);
+  for(const post of [{...mention,level:4},{...review,level:3},{...review,name:'花鲸'}]){
+    assert.equal(analyze([post,...neighbors],strict)[0].hide,true);
+  }
+  const lists={[mention.uid]:{rule:'deny'}};
+  assert.equal(analyze([mention,...neighbors],{...strict,lists})[0].hide,true);
+});
+
 test('多人提及同一英文名称，且“看完”和“说”分属两句', () => {
   for (const name of ['DeepSeek', 'ＤｅｅｐＳｅｅｋ', 'ChatGPT', 'StableDiffusion', 'UnrealEngine5', 'GPT-5.5']) {
     const others = [
@@ -122,6 +165,82 @@ const rolePosts=[
   {...row(2,'奖品没领到，两张贴纸就打发了，队长你也太好说话了',2),name:'白鲸漫游记'},
   row(3,'让人家忙了一整天，最后只给一张贴纸，那只小肥鱼算得真精。仔细想想，下次我也想学着找帮手',3)
 ];
+
+test('对比、重复动作和熟悉感合并为一项复述分，不靠模型名或激进特例',()=>{
+  const post={...row(0,'小林保证得比谁都快，接着转头又犯了一次，这段好熟悉。',2),name:'Whale_studio'};
+  assert.equal(analyze([{...post,text:post.text.replace('接着','结果')}],strict)[0].score,58);
+  for(const subject of ['小林','豆包','DeepSeek']){
+    const item={...post,text:post.text.replace('小林',subject)};
+    for(const strength of ['gentle','normal','strict']){
+      const [result]=analyze([item],{strength});
+      assert.equal(result.score,58);
+      assert.equal(result.hide,strength==='strict');
+      assert.equal(result.strictReason,'');
+      assert.equal(result.bulk,false);
+    }
+    assert.equal(analyze([item],{review:true})[0].score,43);
+  }
+  for(const changes of [{name:'普通观众'},{level:6},{root:'77'},{pin:true},{owner:true}]){
+    assert.equal(analyze([{...post,...changes}],strict)[0].hide,false);
+  }
+  assert.equal(analyze([post],{...strict,lists:{[post.uid]:{rule:'allow'}}})[0].hide,false);
+  for(const text of [
+    post.text.replace('比谁都快','很爽快'),post.text.replace('转头又犯了一次','后来改好了'),
+    post.text.replace('这段好熟悉','后续还不清楚'),post.text.replace('小林','我'),
+    '“'+post.text+'”','豆包最近出错的频率有点高，这段太熟了。'
+  ])assert.equal(analyze([{...post,text}],strict)[0].hide,false,text);
+});
+
+test('角色回复与发起召唤的主评分别处理',()=>{
+  const name='主人说我是杂鱼';
+  const call=row(0,'@'+name,5);
+  const reply={...row(1,'回复 @观众0 : 能手？你先学会再说，杂鱼～',2),name,root:call.rid};
+  for(const summons of [false,true]){
+    const [parent,answer]=analyze([call,reply],{...strict,summons});
+    assert.equal(parent.summon,true);
+    assert.equal(parent.hide,summons);
+    assert.equal(answer.hide,true);
+    assert.equal(answer.score,43);
+    assert.equal(answer.bulk,false);
+  }
+  for(const changes of [{root:''},{name:'江边杂鱼'},{name:'主人的小蓝鱼'},{level:5},
+                        {text:'你今天吃饭了吗？'},{text:'这次收获不少，杂鱼～'}]){
+    assert.equal(analyze([call,{...reply,...changes}],strict)[1].hide,false);
+  }
+  assert.equal(analyze([call,reply],{...strict,lists:{[reply.uid]:{rule:'allow'}}})[1].hide,false);
+  for(const options of [{strength:'normal'},{strength:'gentle'},{review:true}]){
+    assert.ok(analyze([call,reply],options).every(r=>!r.hide&&!r.summon));
+  }
+});
+
+test('激进档识别回报反转和转手任务后的收场，不依赖模型名或具体报酬',()=>{
+  const deal={...row(0,'明明说那本画册不能换，隔壁一盒饼干就答应了，小林这条件也太好谈了。',2),name:'DSH-芝麻团'};
+  const quote=row(1,'做起来不难就是费时间，转包吧。这话听起来真耳熟，队长也想甩锅，结果还要两张电影票找人救场');
+  for(const post of [deal,quote]){
+    const [hit]=analyze([post],strict);
+    assert.equal(hit.hide,true);
+    assert.match(hit.strictReason,/回报/);
+    assert.equal(hit.bulk,false);
+    for(const options of [{strength:'normal'},{strength:'gentle'},{review:true}]){
+      assert.deepEqual({...hit,hide:false,strictReason:''},analyze([post],options)[0]);
+    }
+    for(const changes of [{root:'44'},{pin:true},{owner:true}]){
+      assert.equal(analyze([{...post,...changes}],strict)[0].hide,false);
+    }
+    assert.equal(analyze([post],{...strict,lists:{[post.uid]:{rule:'allow'}}})[0].hide,false);
+  }
+  assert.equal(analyze([deal],strict)[0].why.some(s=>s.includes('鱼')),false);
+  assert.equal(analyze([{...deal,name:'普通昵称'}],strict)[0].hide,false);
+  assert.equal(analyze([{...deal,text:deal.text.replace('一盒饼干','一小时后')}],strict)[0].hide,false);
+  for(const name of ['AI','同事','DeepSeek']){
+    const text=quote.text.replace('队长',name);
+    assert.equal(analyze([{...quote,text}],strict)[0].hide,true);
+    for(const ordinary of [text.replace('真耳熟','很有趣'),text.replace('两张电影票','赶紧'),
+                           text.replace('做起来','我昨天做起来'),text.replace('转包吧','休息吧').replace('甩锅','下班')]){
+      assert.equal(analyze([{...quote,text:ordinary}],strict)[0].hide,false,ordinary);
+    }
+  }
+});
 
 test('角色复述可独立命中激进档，不改变原分数、审核分组和名单',()=>{
   const reasons=[/自述/,/邀请/,/点名/,/模仿/];

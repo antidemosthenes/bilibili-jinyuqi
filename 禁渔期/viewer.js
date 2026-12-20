@@ -5,7 +5,7 @@
   let options,video=J.video(),bar,drawer,summary,entries=[],matched=0,hidden=0,showing=false;
   let timer,pendingPass,observed=new WeakSet(),dirty=true,lastBody,lastTitle;
   const pendingRoots=new Set(),counted=new Set(),removed=new Set(),override=new Set();
-  let batch={};
+  let batch={},batchCandidates=null;
   const make=(tag,cls,text)=>{
     const el=document.createElement(tag);
     if(cls)el.className=cls;
@@ -182,12 +182,14 @@
     line.append(icon,summary,list,peek);sh.append(line);
     feed.before(bar);
   }
-  async function changeRule(r,mode){
-    if(video!==J.video()||!entries.some(item=>item.key===r.key&&item.uid===r.uid&&!item.owner&&!item.pin)){
+  async function changeRule(key,uid,mode){
+    if(dirty)refresh();
+    const row=entries.find(item=>item.key===key&&item.uid===uid);
+    if(video!==J.video()||!drawer?.open||!row||row.owner||row.pin){
       drawer?.close();return;
     }
     const title=drawer.querySelector('header span');
-    const result=await J.rule(r.uid,r.name,mode).catch(()=>null);
+    const result=await J.rule(uid,row.name,mode).catch(()=>null);
     if(!title.isConnected||!drawer.open)return;
     if(result?.ok)drawer.close();
     else title.textContent='保存失败，请刷新后重试';
@@ -198,26 +200,29 @@
     openPanel(entries.filter(r=>r.risk.hide),true);
     drawer.scrollTop=scroll;
   }
-  function batchAccounts(list){
-    const protectedIds=new Set(entries.filter(r=>r.owner||r.pin).map(r=>r.uid));
-    const accounts=new Map();
-    for(const r of list){
-      if(!J.numberId(r.uid)||protectedIds.has(r.uid)||r.risk.protectedBy||options.lists[r.uid])continue;
-      accounts.set(r.uid,{uid:r.uid,name:r.name});
-    }
-    return [...accounts.values()];
+  function refreshBatchCount(){
+    if(!batchCandidates||!drawer.open||batch.busy)return;
+    const count=J.batchAccounts(batchCandidates,entries,options.lists).size;
+    const all=drawer.querySelector('.batch .all');
+    all.textContent='一键屏蔽全部账号（'+count+'）';
+    all.disabled=!count;
   }
-  function batchControls(list){
-    const count=batchAccounts(list).length;
+  function batchControls(){
     const line=make('div','batch');
-    const status=make('small','',batch.busy?'正在保存…':batch.notice||'仅加入本机屏蔽名单');
+    const status=make('small','',batch.busy?'正在保存…':batch.notice||'仅本机生效，召唤评论不计入');
     status.setAttribute('role','status');
     line.append(status);
     async function save(undo){
-      if(batch.busy||!line.isConnected||video!==J.video())return;
+      if(dirty)refresh();
+      if(batch.busy||!line.isConnected||!drawer.open||video!==J.video())return;
       const current=batch;
-      // A row can acquire its uploader or pinned badge after the dialog opens.
-      const msg=undo?{kind:'undoBatch',batch:current.id}:{kind:'blockBatch',accounts:batchAccounts(list)};
+      let msg;
+      if(undo)msg={kind:'undoBatch',batch:current.id};
+      else{
+        const accounts=J.batchAccounts(batchCandidates,entries,options.lists);
+        if(!accounts.size)return;
+        msg={kind:'blockBatch',accounts:Array.from(accounts,([uid,name])=>({uid,name}))};
+      }
       current.busy=true;
       for(const button of line.querySelectorAll('button'))button.disabled=true;
       status.textContent='正在保存…';
@@ -239,8 +244,8 @@
       undo.disabled=!!batch.busy;
       line.append(undo);
     }
-    const all=action('一键屏蔽全部账号（'+count+'）',()=>save(false),'all');
-    all.disabled=!!batch.busy||!count;
+    const all=action('一键屏蔽全部账号',()=>save(false),'all');
+    all.disabled=true;
     line.append(all);
     return line;
   }
@@ -252,7 +257,7 @@
       style(sh,panelCSS);
       drawer=make('dialog');drawer.setAttribute('aria-labelledby','heading');
       drawer.addEventListener('close',()=>{
-        if(!drawer.open){drawer.replaceChildren();batch.notice=''}
+        if(!drawer.open){drawer.replaceChildren();batchCandidates=null;batch.notice=''}
       });
       sh.append(drawer);document.body.append(host);
     }
@@ -263,29 +268,32 @@
     head.append(logo,title);
     if(filtered)head.append(make('b','',list.length+' 条'));
     head.append(close);
-    if(filtered)head.append(batchControls(list));
+    batchCandidates=filtered?J.batchCandidates(list):null;
+    if(filtered)head.append(batchControls());
     drawer.replaceChildren(head);
     for(const r of list){
-      const part=make('section'),ft=make('footer'),rule=options.lists[r.uid]?.rule;
+      const {key,uid}=r;
+      const part=make('section'),ft=make('footer'),rule=options.lists[uid]?.rule;
       const user=make('div','user');user.append(make('b','',r.name));
       if(r.level!==null)user.append(make('span','','Lv'+r.level));
       part.append(user,make('p','',r.text||'图片评论'),
         make('small','',[r.risk.strictReason,...r.risk.why].filter(Boolean).join(' · ')||'未命中过滤条件'));
       if(r.risk.hide){
-        const reveal=action(override.has(r.key)?'重新隐藏':'只显示这条',()=>{
-          if(override.has(r.key))override.delete(r.key);else override.add(r.key);
+        const reveal=action(override.has(key)?'重新隐藏':'只显示这条',()=>{
+          if(override.has(key))override.delete(key);else override.add(key);
           drawer.close();applyVisibility();
         },'reveal');
         reveal.prepend(JYIcon('eye'));ft.append(reveal);
       }
       if(!r.pin&&!r.owner){
-        if(rule!=='allow')ft.append(action('始终显示',()=>changeRule(r,'allow')));
-        if(rule!=='deny')ft.append(action('屏蔽此账号',()=>changeRule(r,'deny'),'block'));
-        if(rule)ft.append(action('移出名单',()=>changeRule(r,'none')));
+        if(rule!=='allow')ft.append(action('始终显示',()=>changeRule(key,uid,'allow')));
+        if(rule!=='deny')ft.append(action('屏蔽此账号',()=>changeRule(key,uid,'deny'),'block'));
+        if(rule)ft.append(action('移出名单',()=>changeRule(key,uid,'none')));
       }
       part.append(ft);drawer.append(part);
     }
     if(!drawer.open)drawer.showModal();
+    refreshBatchCount();
     drawer.scrollTop=0;
   }
   function restore(){
@@ -339,6 +347,7 @@
         r.risk=analysis[i];
         if(r.risk.hide)matched++;
       });
+      refreshBatchCount();
     }
     for(const r of entries)rowUI(r);
     applyVisibility();

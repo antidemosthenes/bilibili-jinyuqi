@@ -122,6 +122,21 @@ function check(condition,label){
   feed.replaceChildren();
   await wait(350);
   check(message('status').matched===0&&message('status').seen===0,'Removing all threads clears counts');
+  changeStorage({options:{newValue:{enabled:true,strength:'strict'}}},'local');
+  const opinion=row(11,'观众乙',5,'我觉得这个故事讲的是离别，海边车站的灯一直亮着，等她再走进小镇邮局，这才是她真正想回去的地方。');
+  const mention=row(12,'观众丙',6,'@朋友 几年前看过海边车站的夜场，后来重看小镇邮局才发现主演变了');
+  await wait(350);
+  row(13,'观众丁',6,'小镇邮局比想象的安静很多，海边车站也很特别。');
+  await wait(350);
+  check(!hidden(opinion)&&!hidden(mention),'Two common topic phrases on scroll keep discussions visible');
+  row(14,'观众戊',4,'故事讲的是离别，海边车站的灯一直亮着。');
+  await wait(350);
+  check(hidden(opinion)&&!hidden(mention),'A later long match still triggers the recap rule');
+  const call=row(15,'观众己',2,'<a>@DeepSeek</a> 分析下这段视频为什么会翻车');
+  await wait(350);
+  check(!hidden(call),'A request above the score threshold respects the summons setting');
+  changeStorage({options:{newValue:{enabled:true,strength:'strict',summons:true}}},'local');
+  check(hidden(call),'Enabling summons hides a linked analysis request');
   results.dataset.failures=failures;
 })();
 </script>

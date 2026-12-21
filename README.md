@@ -2,7 +2,7 @@
 
 **让「激进」档更激进。** 这款 Chrome 和 Edge 扩展能在本机折叠 B 站视频下的疑似机器人评论。选择 **过滤强度 → 激进**，可额外过滤模板化短评和角色口吻的复述。默认档位为「标准」。
 
-[下载 Aggro](https://github.com/antidemosthenes/bilibili-jinyuqi/releases) · [使用说明](禁渔期/使用说明.md) · [本版变化](releases/aggro-v1.3.0.md)
+[下载 Aggro](https://github.com/antidemosthenes/bilibili-jinyuqi/releases) · [使用说明](禁渔期/使用说明.md) · [本版变化](releases/aggro-v1.3.1.md)
 
 [antidemosthenes](https://github.com/antidemosthenes) 基于 [ueboxai 的禁渔期 v1.2.1](https://github.com/ueboxai/bilibili-jinyuqi/tree/967ba1037b6cd49cfde3432e8b13e2b79fa8f880) 修改并独立维护本分支。感谢原作者和贡献者。Aggro 由本分支发布，与上游项目及哔哩哔哩官方无隶属关系。
 

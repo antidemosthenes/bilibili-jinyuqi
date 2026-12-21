@@ -137,6 +137,12 @@ function check(condition,label){
   check(!hidden(call),'A request above the score threshold respects the summons setting');
   changeStorage({options:{newValue:{enabled:true,strength:'strict',summons:true}}},'local');
   check(hidden(call),'Enabling summons hides a linked analysis request');
+  const scene=row(16,'海边小鱼',2,'<a>@同伴-A</a> 纸飞机收尾');
+  const friend=row(17,'海边小鲸',2,'<a>@同伴-B</a> 周末看电影');
+  await wait(350);
+  check(hidden(scene)&&!hidden(friend),'Short scene description and ordinary invitation after a linked mention');
+  changeStorage({options:{newValue:{enabled:true,strength:'normal'}}},'local');
+  check(!hidden(scene),'Standard mode restores the short scene description');
   results.dataset.failures=failures;
 })();
 </script>

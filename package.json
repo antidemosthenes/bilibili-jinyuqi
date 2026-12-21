@@ -1,6 +1,6 @@
 {
   "name": "bilibili-jinyuqi-aggro",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "private": true,
   "description": "禁渔期 Aggro 在激进档额外过滤模板短评和角色口吻的复述。由 antidemosthenes 基于 ueboxai 的禁渔期修改。",
   "license": "Apache-2.0",

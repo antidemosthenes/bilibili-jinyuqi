@@ -55,6 +55,33 @@ test('长句重复、标题复述及其他账号线索仍可触发激进过滤',
   assert.equal(analyze([mention,...neighbors],{...strict,lists})[0].hide,true);
 });
 
+test('高等级长评中途表达偏好，局部重复或标题相似不算结尾总结',()=>{
+  const title='三场各具特色的音乐会';
+  const text=title+'，乐手们的准备都很充分。录音和灯光也配合得很好。\n'+
+    '我最喜欢的是第二场，长笛和钢琴的配合很默契。尤其是慢板里停顿的几秒钟，现场一点杂音都没有。\n'+
+    '第一场的选曲很大胆，几首小品都很有特点。中间换座位花了很长时间，我坐在后排没看清台上的动作。\n'+
+    '第三场的曲目我以前听过不少版本，现场速度稍快，低音声部还有一些含混。散场的时候下起了小雨，回家路上一直在哼那段旋律。';
+  const other=row(1,'我最喜欢的是第二场，已经买好下次的票了。');
+  for(const level of [5,6]){
+    const post=row(0,text,level);
+    for(const videoTitle of ['',title]){
+      const [result]=analyze([post,other],strict,videoTitle);
+      assert.equal(result.similar,true);
+      assert.equal(result.score,37);
+      assert.equal(result.strictReason,'');
+      assert.equal(result.hide,false);
+    }
+    assert.equal(analyze([post],strict,title)[0].hide,false);
+    assert.equal(analyze([post,other],{review:true})[0].score,37);
+    for(const rows of [
+      [post,row(2,text)],
+      [{...post,text:text+'这才是我想听的现场。'},other],
+      [{...post,name:'音乐小鲸'},other],
+      [{...post,level:4},other]
+    ])assert.equal(analyze(rows,strict)[0].hide,true);
+  }
+});
+
 test('多人提及同一英文名称，且“看完”和“说”分属两句', () => {
   for (const name of ['DeepSeek', 'ＤｅｅｐＳｅｅｋ', 'ChatGPT', 'StableDiffusion', 'UnrealEngine5', 'GPT-5.5']) {
     const others = [
@@ -93,6 +120,88 @@ test('激进档的生成声明只触发本地过滤，仍尊重白名单', () =>
 const shortPost = (text, changes = {}) => ({
   ...row(0, text, 3), name:'阿鱼在海边', ...changes
 });
+
+test('低等级鱼鲸昵称主动 @ 一人并简述场景时只计短评权重',()=>{
+  const post=shortPost('@朋友-A 纸飞机收尾',{level:2});
+  for(const text of [post.text,'@同学 木偶戏开场。','@同学 剪影动画转场']){
+    for(const strength of ['gentle','normal','strict']){
+      const [r]=analyze([{...post,text}],{strength});
+      assert.deepEqual([r.score,r.hide,r.strictReason,r.summon,r.bulk],[51,strength==='strict','',false,false]);
+    }
+    assert.equal(analyze([{...post,text}],{review:true})[0].score,43);
+  }
+  assert.equal(analyze([{...post,level:3}],strict)[0].score,41);
+  assert.equal(analyze([{...post,text:'@朋友 这段动画最后用了纸飞机收尾'}],strict)[0].score,75);
+  for(const change of [{name:'普通观众'},{root:'45'},{pin:true},{owner:true}]){
+    assert.equal(analyze([{...post,...change}],strict)[0].hide,false);
+  }
+  assert.equal(analyze([post],{...strict,lists:{10:{rule:'allow'}}})[0].hide,false);
+});
+
+test('普通邀约、提问和召唤不计场景短评分',()=>{
+  for(const text of ['@朋友','@朋友 纸飞机','@朋友 快来看看','@朋友 周末看电影','@朋友 你来收尾',
+    '@朋友 记得下班前收尾','@朋友 怎么收尾','@朋友 纸飞机收尾？','纸飞机收尾 @朋友',
+    '@朋友 明天几点开场','@朋友 麻烦过来收尾','@朋友@同学 纸飞机收尾',
+    '@朋友 @同学 纸飞机收尾','@DeepSeek 纸飞机收尾','@朋友 帮我总结结尾']){
+    const [r]=analyze([shortPost(text,{level:2})],strict);
+    assert.ok(!r.hide&&r.score<=43,text);
+  }
+  const call=shortPost('@豆包 帮我总结结尾',{level:2});
+  for(const summons of [false,true]){
+    const [r]=analyze([call],{...strict,summons});
+    assert.deepEqual([r.score,r.summon,r.hide],[43,true,summons]);
+  }
+});
+
+const contrastText='配乐挺有年代感，但听下来更像一场小型音乐会。';
+const closingContrast='让同事负责配乐、另一位同事做音效，《山城》画面很细腻，配音却硬邦邦。';
+const numberedText='第三幕舞台突然变成纸片城市，比前面几幕加起来都精彩，就是灯光有点暗。';
+const extendedText='那只纸船从开场一直漂到河口，最后停在小桥的倒影里，确实很打动人。结尾只留下流水声，我觉得更好。';
+
+test('观众各档按对比、序号和多段复述计分，保留原审核分数',()=>{
+  for(const [text,level,score,original,reason] of [
+    [contrastText,2,51,43,'分句对比评价'],
+    [closingContrast,2,51,43,'分句对比评价'],
+    [closingContrast.replace('硬邦邦','很生硬'),2,51,43,'分句对比评价'],
+    [closingContrast.replaceAll('同事','DeepSeek'),2,51,43,'分句对比评价'],
+    [numberedText,2,58,43,'分句复述视频细节'],
+    [numberedText.replaceAll('，',','),2,58,43,'分句复述视频细节'],
+    [numberedText.replace('第三幕','第7关'),2,58,43,'分句复述视频细节'],
+    [extendedText,3,51,48,'多段复述']
+  ]){
+    const post=shortPost(text,{level});
+    for(const strength of ['gentle','normal','strict']){
+      const [result]=analyze([post],{strength});
+      assert.deepEqual([result.score,result.hide,result.strictReason,result.bulk],[score,strength==='strict','',false]);
+      assert.ok(result.why.includes(reason));
+    }
+    assert.equal(analyze([post],{review:true})[0].score,original);
+    assert.equal(analyze([post],{...strict,lists:{10:{rule:'allow'}}})[0].hide,false);
+    assert.equal(analyze([{...post,root:'55'}],strict)[0].score,original);
+  }
+});
+
+test('保留普通短评、提问、引用和个人经历，不叠加对比和复述分',()=>{
+  for(const text of ['好看！','“'+contrastText+'”','我昨天试了这个版本，但听下来更像一场小型音乐会。',
+    closingContrast.replace('却','也'),closingContrast.replace('配音却硬邦邦','我们却很喜欢'),
+    closingContrast.replace('硬邦邦','换了人'),
+    closingContrast.replace('。','？'),'这部电影的画面和配乐都做得非常细腻，配音却硬邦邦。',
+    '约好同事下班以后一起去新开的店里吃饭，大家却还没到，先点个菜吧。',
+    '我第一次玩这种类型的游戏，完全不知道下一步应该往哪里走',
+    '第一个问题已经解决了，第二个问题看起来还需要一点时间',
+    '第三关过不去，有人知道旁边那个箱子应该怎么推过去么',
+    '第三幕舞台突然变成纸片城市，这个效果到底是怎么做出来的？']){
+    assert.equal(analyze([shortPost(text,{level:2})],strict)[0].hide,false,text);
+  }
+  for(const changes of [{level:4},{level:2,name:'普通观众'}]){
+    assert.equal(analyze([shortPost(contrastText,changes)],strict)[0].why.includes('分句对比评价'),false);
+  }
+  const shorter='我昨天也玩过这个游戏，最后一关的解谜真的很难，试了好久。';
+  assert.equal(analyze([shortPost(shorter)],strict)[0].score,48);
+  const [result]=analyze([shortPost(numberedText,{level:2})],strict);
+  assert.ok(!result.why.includes('分句对比评价'));
+});
+
 const joke = '笑死，活都分出去，锅还得自己背，就换杯果汁';
 
 test('激进档识别分句反转和回报结尾，保留审核分数和权限', () => {

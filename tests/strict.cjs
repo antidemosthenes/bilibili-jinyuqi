@@ -275,6 +275,50 @@ const rolePosts=[
   row(3,'让人家忙了一整天，最后只给一张贴纸，那只小肥鱼算得真精。仔细想想，下次我也想学着找帮手',3)
 ];
 
+test('鱼鲸昵称与第一人称角色感言相互印证，保留养鱼经历和普通提问',()=>{
+  const text='看到自家队伍的名字挂在榜首，队友们太厉害了，我这条小鱼也跟着沾光。';
+  const post=shortPost(text,{level:2});
+  for(const body of [text,text.replace('队伍','模型'),text.replace('我这条小鱼也跟着沾光','我这只小鲸也很自豪')]){
+    const item={...post,text:body};
+    for(const strength of ['gentle','normal','strict']){
+      const [r]=analyze([item],{strength});
+      assert.deepEqual([r.score,r.hide,r.strictReason,r.bulk],[51,strength==='strict','',false]);
+    }
+    assert.equal(analyze([item],{review:true})[0].score,43);
+  }
+  for(const changes of [{name:'普通观众'},{root:'55'},{owner:true},{pin:true},{level:4},
+    {text:text.replace('我这条小鱼','我')},{text:'“'+text+'”'},
+    {text:'这次比赛拿了奖，我这条小鱼是从小养到大的，家里人都替我骄傲。'},
+    {text:'我这条小鱼最近在鱼缸里不吃东西，有人知道怎么办吗？'}]){
+    assert.equal(analyze([{...post,...changes}],strict)[0].hide,false);
+  }
+  assert.equal(analyze([post],{...strict,lists:{[post.uid]:{rule:'allow'}}})[0].hide,false);
+});
+
+test('激进档仅对 Lv0–2 鱼鲸账号自述代号并追问自身升级时按角色口吻计分',()=>{
+  const text='0312 这代号挺有意思，我现在还是 0121 啊，什么时候轮到我升级？';
+  const post=shortPost(text,{level:2});
+  for(const level of [0,1,2,3,4,5,6,null]){
+    const [r]=analyze([{...post,level}],strict);
+    const hit=level!==null&&level<3;
+    assert.equal(r.hide,hit);
+    assert.equal(r.score,hit?51:0);
+    assert.equal(r.strictReason,'');
+    assert.equal(r.bulk,false);
+  }
+  for(const options of [{strength:'gentle'},{strength:'normal'},{review:true},{...strict,review:true}]){
+    const [r]=analyze([post],options);
+    assert.deepEqual([r.score,r.hide],[3,false]);
+  }
+  for(const changes of [{name:'普通观众'},{root:'10'},{pin:true},{owner:true},
+    {text:'“'+text+'”'},{text:text.replace('0312','0121')},{text:text.replace('代号','版本')},
+    {text:text.replace('我升级','我手机升级')},{text:text.replace('我现在还是 0121','大家都在用 0121')},
+    {text:'我这边还是旧版，什么时候轮到我也换新的呀'}]){
+    assert.equal(analyze([{...post,...changes}],strict)[0].hide,false,JSON.stringify(changes));
+  }
+  assert.equal(analyze([post],{...strict,lists:{[post.uid]:{rule:'allow'}}})[0].hide,false);
+});
+
 test('对比、重复动作和熟悉感合并为一项复述分，不靠模型名或激进特例',()=>{
   const post={...row(0,'小林保证得比谁都快，接着转头又犯了一次，这段好熟悉。',2),name:'Whale_studio'};
   assert.equal(analyze([{...post,text:post.text.replace('接着','结果')}],strict)[0].score,58);

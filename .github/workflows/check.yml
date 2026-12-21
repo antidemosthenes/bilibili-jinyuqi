@@ -18,6 +18,8 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      tested_commit: ${{ steps.build.outputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,11 +38,13 @@ jobs:
           git diff --check "$(git hash-object -t tree /dev/null)" HEAD -- . ':!LICENSE'
           npm test
       - name: Validate release metadata and build the ZIP
+        id: build
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
             git merge-base --is-ancestor HEAD origin/main
             npm run build -- --tag "$GITHUB_REF_NAME"
             cp "releases/$GITHUB_REF_NAME.md" dist/release.md
+            echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           else
             npm run build
           fi
@@ -67,8 +71,9 @@ jobs:
           retention-days: 7
 
   release:
-    if: github.repository == 'antidemosthenes/bilibili-jinyuqi' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/aggro-v')
+    if: github.repository == 'antidemosthenes/bilibili-jinyuqi' && github.event_name == 'push' && !github.event.deleted && startsWith(github.ref, 'refs/tags/aggro-v')
     needs: check
+    concurrency: publish-${{ github.ref }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -80,8 +85,19 @@ jobs:
       - name: Publish the tested ZIP and checksum to the fork
         env:
           GH_TOKEN: ${{ github.token }}
+          TESTED_COMMIT: ${{ needs.check.outputs.tested_commit }}
         run: |
           sha256sum --check jinyuqi-aggro.zip.sha256
-          gh release create "$GITHUB_REF_NAME" jinyuqi-aggro.zip jinyuqi-aggro.zip.sha256 \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --title "禁渔期 Aggro ${GITHUB_REF_NAME#aggro-}" \
-            --notes-file release.md
+          live_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
+          if [[ -z "$TESTED_COMMIT" || "$live_commit" != "$TESTED_COMMIT" ]]; then
+            echo "::error::The tag no longer points to the tested commit."
+            exit 1
+          fi
+          assets=(jinyuqi-aggro.zip jinyuqi-aggro.zip.sha256)
+          if [[ "$GITHUB_REF_NAME" == aggro-v1.3.1 ]] && gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null; then
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file release.md
+          else
+            gh release create "$GITHUB_REF_NAME" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
+              --verify-tag --title "禁渔期 Aggro ${GITHUB_REF_NAME#aggro-}" --notes-file release.md
+          fi

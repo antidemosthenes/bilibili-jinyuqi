@@ -215,6 +215,13 @@
   const clauses=text=>text.split(/[，,。.！!；;：:\n…]+/u).map(s=>s.trim()).filter(Boolean);
   // Match numbered scenes after comma normalization without counting ordinary ordinals.
   const numberedDetail=/第[\d一二三四五六七八九十百]+[关幕章集场段节局轮季部话卷篇][^,。!?;\n]{0,13},.{4,}/;
+  const fishReaction=/(?:^|[,。!;:\s])我这[条只][小大蓝肥胖]{0,2}[鱼魚鲸鯨](?:也|都|可|真|很|还|跟着|觉得|感到|特别){0,3}(?:沾光|骄傲|自豪|荣幸|有面子|与有荣焉)/;
+  function asksForOwnUpgrade(p){
+    if(p.r.root||p.at||!p.msg.includes('轮到我')||!fishNick.test(p.nick))return false;
+    const text=p.msg.replace(/\s/g,'');
+    const codes=/^v?(\d{4})(?!\d).{0,8}(?:命名|取名|名字|叫法|代号|编号).{0,12}我(?:这边|这里|现在)?(?:还|依然)是v?(\d{4})(?!\d)/i.exec(text);
+    return codes&&codes[1]!==codes[2]&&/^(?:呢|啊|呀)?[,。!]?(?:什么时候|啥时候|几时)轮到我也?(?:换新(?:的)?|换代|升级|更新)[呀啊呢嘛啦~。!?]*$/.test(text.slice(codes[0].length));
+  }
   const contrastingEvaluation=/[,。;](?:(?:但|可惜|却|不过|反而|反倒)[^,。;!?]{1,10}更(?:像|适合|接近|有|显得)|比[^,。;!?]{3,16}(?:还|更|都)[^,。;!?]{1,6}(?:[,。;!]|$))/;
   function closingContrast(p){
     if(!p.composed||!p.msg.includes('却')||/[我你您咱]/.test(p.msg))return false;
@@ -376,6 +383,7 @@
         !(identity||soft||explicit||signHint||persona||sameAvatar);
       const weakOverlap=recurring&&establishedViewer;
       const juniorNick=soft&&low(r);
+      const upgradeRole=strength==='strict'&&!options.review&&juniorNick&&r.level<3&&asksForOwnUpgrade(p);
       const agentMention=mentionsAgent(p,fishNames,strength);
       const summon=agentMention&&isRequest(p);
       const longTag=at&&p.flat.length>=12;
@@ -386,8 +394,9 @@
       const recap=p.recap||(!options.review&&comparativeRecap(p))||
         (viewerPost&&composed&&numberedDetail.test(p.msg));
       const assessStyle=viewerPost&&juniorNick;
-      const contrast=assessStyle&&!recap&&!similar&&!recurring&&p.flat.length<=80&&
-        (contrastingEvaluation.test(p.msg)||closingContrast(p));
+      const shortStyle=assessStyle&&!recap&&!similar&&!recurring&&p.flat.length<=80;
+      const reaction=shortStyle&&!persona&&fishNick.test(p.nick)&&fishReaction.test(p.msg);
+      const contrast=shortStyle&&!reaction&&(contrastingEvaluation.test(p.msg)||closingContrast(p));
       if(explicit)plus(95,'签名说明由 AI 运营');
       else if(signHint)plus(34,'签名带智能体人设');
       if(identity)plus(45,'典型肥鱼昵称');
@@ -399,14 +408,16 @@
       else if(sceneTag)plus(8,'主动 @ 一人并简述场景');
       if(report&&p.flat.length>=13)plus(20,'总结式表达');
       else if(recap||composed&&(similar||recurring||at))plus(15,'分句复述视频细节');
+      else if(reaction)plus(8,'鱼鲸昵称与第一人称角色感言相符');
+      else if(upgradeRole)plus(8,'鱼鲸昵称，自述代号并追问何时轮到自己升级');
       else if(contrast)plus(8,'分句对比评价');
       if(assessStyle&&recap&&p.flat.length>=32&&clauses(p.msg).length>=4)plus(3,'多段复述');
       if(similar)plus(32,'与其他账号有相似长句');
       else if(recurring)plus(weakOverlap?9:18,'多处措辞反复出现');
       if(!explicit&&r.level>=5)raw-=15;
-      if(!explicit&&!persona&&question)raw-=40;
+      if(!explicit&&!persona&&!upgradeRole&&question)raw-=40;
       const corroborated=identity||signHint||persona||sameAvatar||similar||recurring||sceneTag||longTag||
-        soft&&(report||recap||contrast);
+        soft&&(report||recap||contrast||reaction||upgradeRole);
       // Local account choices never authorize real moderation.
       const score=Math.max(0,Math.min(100,corroborated||explicit?raw:Math.min(44,raw)));
       const level=protectedBy?'keep':score>=70?'high':score>=45?'maybe':'other';

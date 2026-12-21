@@ -139,10 +139,15 @@ function check(condition,label){
   check(hidden(call),'Enabling summons hides a linked analysis request');
   const scene=row(16,'海边小鱼',2,'<a>@同伴-A</a> 纸飞机收尾');
   const friend=row(17,'海边小鲸',2,'<a>@同伴-B</a> 周末看电影');
+  const proud=row(18,'鲸游星海',2,'看到自家队伍登上了首位，大家真争气，我这只小鲸也跟着沾光。');
+  const upgrade=row(19,'海边小鱼',2,'0415 这命名法哈哈，我这边还是 0102 呢，什么时候轮到我也换新的呀');
+  const device=row(20,'河里的鱼苗',2,'我这边手机还是旧版，什么时候轮到我也换新的呀');
   await wait(350);
   check(hidden(scene)&&!hidden(friend),'Short scene description and ordinary invitation after a linked mention');
+  check(hidden(proud)&&hidden(upgrade)&&!hidden(device),'Fish persona comments and an ordinary device question');
   changeStorage({options:{newValue:{enabled:true,strength:'normal'}}},'local');
   check(!hidden(scene),'Standard mode restores the short scene description');
+  check(!hidden(proud)&&!hidden(upgrade),'Standard mode restores both fish persona comments');
   results.dataset.failures=failures;
 })();
 </script>

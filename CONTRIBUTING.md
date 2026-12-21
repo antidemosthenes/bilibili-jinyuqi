@@ -42,4 +42,6 @@ git tag -a $tag -m "禁渔期 Aggro v$version"
 git push origin "refs/tags/$tag"
 ```
 
-CI 验证标签、主分支历史和发布说明后，发布测试通过的 ZIP 及 SHA-256 文件。上游 `v*` 标签不会触发发布。从 [Releases](https://github.com/antidemosthenes/bilibili-jinyuqi/releases) 下载并复核。修订时使用新版本号，保留已发布的标签。
+CI 验证标签、主分支历史和发布说明后，发布测试通过的 ZIP 及 SHA-256 文件。上游 `v*` 标签不会触发发布。从 [Releases](https://github.com/antidemosthenes/bilibili-jinyuqi/releases) 下载并复核。
+
+后续修订请使用新版本号。仅 `aggro-v1.3.1` 支持在原发布页替换安装包、校验文件和说明。移动该标签前先备份旧文件，确认新提交已通过主分支检查。替换后提醒用户重新下载并校验。

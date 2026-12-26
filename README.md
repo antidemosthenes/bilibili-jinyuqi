@@ -2,7 +2,7 @@
 
 **让「激进」档更激进。** 这款 Chrome 和 Edge 扩展能在本机折叠 B 站视频下的疑似机器人评论。选择 **过滤强度 → 激进**，可额外过滤模板化短评和角色口吻的复述。默认档位为「标准」。
 
-[下载 Aggro](https://github.com/antidemosthenes/bilibili-jinyuqi/releases) · [使用说明](禁渔期/使用说明.md) · [本版变化](releases/aggro-v1.3.1.md)
+[下载 Aggro](https://github.com/antidemosthenes/bilibili-jinyuqi/releases) · [使用说明](禁渔期/使用说明.md) · [本版变化](releases/aggro-v1.3.2.md)
 
 [antidemosthenes](https://github.com/antidemosthenes) 基于 [ueboxai 的禁渔期 v1.2.1](https://github.com/ueboxai/bilibili-jinyuqi/tree/967ba1037b6cd49cfde3432e8b13e2b79fa8f880) 修改并独立维护本分支。感谢原作者和贡献者。Aggro 由本分支发布，与上游项目及哔哩哔哩官方无隶属关系。
 
@@ -46,9 +46,11 @@
 
 打开「屏蔽与白名单」，点「导出」并选择 JSON 文件的保存位置。在另一台电脑或另一个浏览器的 Aggro 中点「导入」，选择该文件。屏蔽名单和白名单一起迁移。遇到相同 UID 时保留目标浏览器的规则。
 
+屏蔽账号时会保存头像文件标识，供跨视频比对。**升级后打开一次「屏蔽与白名单」即可补查旧名单缺少的头像标识**，无需重新导入。导入旧备份也会自动补查。遇到网络中断或 B 站限流，稍后重新打开名单即可继续。
+
 ## 数据与权限
 
-扩展只申请 `storage` 权限。设置、统计和名单保存在本机。普通浏览使用本地规则，无需模型或密钥。UP 主模式使用已有的 B 站登录会话核验身份、读取评论，并在本批授权后提交删除请求。
+扩展使用 `storage` 在本机保存设置、统计和名单。补查头像需要访问 `https://api.bilibili.com`，仅按缺失项的 UID 查询公开资料，不携带登录凭据。评论过滤在本机运行。UP 主模式使用已有的 B 站登录会话核验身份、读取评论，并在本批授权后提交删除请求。
 
 ## 后续计划
 

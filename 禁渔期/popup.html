@@ -52,11 +52,12 @@
   <div class="title">
     <button id="back" aria-label="返回设置" title="返回设置" data-icon="back"></button>
     <h2>屏蔽与白名单</h2>
-    <button id="importLists" class="text" title="从 JSON 导入，仅新增账号">导入</button>
+    <button id="importLists" class="text" title="导入 JSON，保留已有规则并补全缺失头像">导入</button>
     <button id="exportLists" class="text" title="将全部名单保存为 JSON">导出</button>
     <input id="listFile" type="file" accept=".json,application/json" hidden>
   </div>
   <small>白名单账号受删除保护。导入时保留本机已有规则。</small>
+  <small id="avatarStatus" role="status"></small>
   <small id="transferStatus" role="status"></small>
   <label class="search" data-icon="search"><input type="search" id="search" placeholder="搜索昵称或 UID" aria-label="搜索名单"></label>
   <div id="names"></div>

@@ -6,7 +6,9 @@
   J.defaults={enabled:true, strength:'normal', summons:false};
   J.settings=async()=>{const {options={},lists={}}=await chrome.storage.local.get(['options','lists']);return {...J.defaults,...options,lists}};
   J.video=()=>location.hostname==='www.bilibili.com'?location.pathname.match(/^\/(?:(?:en|zh-Hans)\/)?video\/(BV[0-9a-zA-Z]{10}|av[0-9]+)(?:\/|$)/)?.[1]||'':'';
-  J.rule=(uid,name,rule)=>chrome.runtime.sendMessage({kind:'list',uid:String(uid),name,rule});
+  J.avatarId=url=>String(url||'').match(/\/bfs\/face\/([a-f0-9]{24,64})\./i)?.[1].toLowerCase();
+  J.rule=(uid,name,rule,avatar)=>chrome.runtime.sendMessage({kind:'list',uid:String(uid),name,rule,
+    avatarId:rule==='deny'?J.avatarId(avatar):undefined});
   J.numberId=x=>{
     if(Number.isSafeInteger(x))return x>0?String(x):'';
     return typeof x==='string'&&/^[1-9]\d{0,18}$/.test(x)?x:'';
@@ -23,8 +25,8 @@
     if(!authors.size)return accounts;
     for(const r of current){
       if(r.owner||r.pin)protectedIds.add(r.uid);
-      else if(r.uid&&batchEligible(r)&&!lists[r.uid]&&authors.get(r.key)===r.uid)
-        accounts.set(r.uid,r.name);
+      else if(r.uid&&batchEligible(r)&&!lists[r.uid]&&authors.get(r.key)===r.uid&&!accounts.get(r.uid)?.avatarId)
+        accounts.set(r.uid,{uid:r.uid,name:r.name,avatarId:J.avatarId(r.avatar)});
     }
     for(const uid of protectedIds)accounts.delete(uid);
     return accounts;
@@ -68,7 +70,7 @@
     const soft=fishNick.test(nick)||/dsh|deepseek/i.test(nick);
     const signHint=!denies.test(sign)&&(intro.test(sign)||/(?:^|[|,，。~])主人[:@是]|ai(?:情报搜集官|资讯助手)|给(?:我家)?主人(?:看|找|搜|推|转)|(?:赛博|电子)(?:宠物|鲸鱼)/i.test(sign));
     const at=!r.root&&mentions.length>0;
-    const photo=String(r.avatar||'').match(/\/bfs\/face\/([a-f0-9]{24,64})\./i)?.[1];
+    const photo=J.avatarId(r.avatar);
     const recap=composed&&(/[\d一二三四五六七八九十百]+[^，。!！?？]{0,14}[，。、].{4,}/.test(msg)
       ||/(?:最贵|最便宜|原来|最后|这期|同一个|别家|没想到|居然|结果|一边).{3,}/.test(msg));
     return {r,nick,flat,mentions,msg,noThread,explicit,identity,soft,signHint,persona,at,report,composed,question,photo,recap};
@@ -81,6 +83,32 @@
     else if(users instanceof Set){
       if(users.size<3)users.add(uid);
     }else if(users!==uid)map.set(key,new Set([users,uid]));
+  }
+  // Storage delivers a new list object on each change, so scrolling can reuse the index.
+  const avatarIndexes=new WeakMap();
+  function blockedAvatars(lists){
+    let index=avatarIndexes.get(lists);
+    if(!index){
+      index=new Map();
+      for(const uid of Object.keys(lists)){
+        const entry=lists[uid];
+        if(entry.rule==='deny'&&entry.avatarId)addIndex(index,entry.avatarId,uid);
+      }
+      avatarIndexes.set(lists,index);
+    }
+    return index;
+  }
+  // Read comparisons before punctuation stripping so decimals and percentages remain distinct.
+  const comparisonPair=/(?<![\da-z_.+−-]|\d[:,])(\d{1,8}(?:\.\d{1,6})?)(%?)\s*(?:对比?|比|vs\.?)\s*(\d{1,8}(?:\.\d{1,6})?)(%?)(?![\da-z_%]|[.,:]\d)/gi;
+  function indexComparisons(p,index){
+    for(const match of p.msg.slice(0,282).matchAll(comparisonPair)){
+      if(match.index+match[0].length>280)break;
+      const a=Number(match[1]),b=Number(match[3]);
+      if(a===b||match[2]!==match[4]||Number.isInteger(a)&&Number.isInteger(b)&&Math.min(a,b)<10)continue;
+      const key=Math.min(a,b)+'|'+Math.max(a,b)+match[2];
+      addIndex(index,key,p.r.uid);
+      (p.comparisons??=[]).push(key);
+    }
   }
   // A shared Latin name alone does not count as a repeated sentence.
   function phrase(p,i,size){
@@ -216,6 +244,8 @@
   // Match numbered scenes after comma normalization without counting ordinary ordinals.
   const numberedDetail=/第[\d一二三四五六七八九十百]+[关幕章集场段节局轮季部话卷篇][^,。!?;\n]{0,13},.{4,}/;
   const fishReaction=/(?:^|[,。!;:\s])我这[条只][小大蓝肥胖]{0,2}[鱼魚鲸鯨](?:也|都|可|真|很|还|跟着|觉得|感到|特别){0,3}(?:沾光|骄傲|自豪|荣幸|有面子|与有荣焉)/;
+  const fishKinship=/^[跟和与]我这[条只][小大蓝肥胖]{0,2}[鱼魚鲸鯨](?:沾(?:点|了点|些)?亲|有点亲戚关系|算是?亲戚)[,。!]/;
+  const originalStatement=text=>!asksForHelp.test(text)&&!/[“”「」『』"']/.test(text)&&!personalExperience.test(text);
   function asksForOwnUpgrade(p){
     if(p.r.root||p.at||!p.msg.includes('轮到我')||!fishNick.test(p.nick))return false;
     const text=p.msg.replace(/\s/g,'');
@@ -223,6 +253,7 @@
     return codes&&codes[1]!==codes[2]&&/^(?:呢|啊|呀)?[,。!]?(?:什么时候|啥时候|几时)轮到我也?(?:换新(?:的)?|换代|升级|更新)[呀啊呢嘛啦~。!?]*$/.test(text.slice(codes[0].length));
   }
   const contrastingEvaluation=/[,。;](?:(?:但|可惜|却|不过|反而|反倒)[^,。;!?]{1,10}更(?:像|适合|接近|有|显得)|比[^,。;!?]{3,16}(?:还|更|都)[^,。;!?]{1,6}(?:[,。;!]|$))/;
+  const takeawayContrast=/[,。;]\s*(?:但是?|不过|可是)我?(?:大概|大致|基本|总算|终于)(?:听懂|看懂|懂|明白|理解)了:\s*[^,。;:!?\n]{8,}!\s*\p{Script=Han}{3,12},\s*\p{Script=Han}/u;
   function closingContrast(p){
     if(!p.composed||!p.msg.includes('却')||/[我你您咱]/.test(p.msg))return false;
     const parts=clauses(p.msg);
@@ -350,6 +381,8 @@
     const {lists={},strength='normal',summons=false}=options;
     const title=strength==='strict'?trim(videoTitle).toLowerCase().replace(/[^\p{L}\p{N}]/gu,''):'';
     const ps=rows.map(parse), words=new Map(),details=new Map(),avatars=new Map(), fishNames=new Set();
+    const comparisons=new Map();
+    const savedAvatars=options.review?null:blockedAvatars(lists);
     for(const p of ps){
       const id=p.r.uid, rule=lists[id]?.rule;
       const known=p.explicit||(p.identity&&(p.signHint||p.persona||low(p.r)));
@@ -361,6 +394,7 @@
         if(known||!options.review)addIndex(avatars,p.photo,id);
       }
       if(p.r.root||p.flat.length<14)continue;
+      if(!options.review&&id&&/\d/.test(p.flat))indexComparisons(p,comparisons);
       p.parts=new Set();
       for(let i=0;i<=p.flat.length-4;i++){
         addIndex(details,phrase(p,i,4),id);
@@ -369,13 +403,18 @@
       for(const g of p.parts)addIndex(words,g,id);
     }
     const results=ps.map(p=>{
-      const {r,identity,soft,explicit,signHint,persona,at,report,question,composed}=p;
+      const {r,identity,soft,explicit,signHint,at,report,question,composed}=p;
+      const viewerStatement=!options.review&&!r.root&&!at&&!question;
+      const kinship=viewerStatement&&low(r)&&fishKinship.test(p.msg)&&originalStatement(p.msg);
+      const persona=p.persona||kinship;
       const reasons=[];let raw=0;
       function plus(points,label){raw+=points;reasons.push(label)}
       const protectedBy=r.owner?'UP 主本人':r.pin?'置顶评论':lists[r.uid]?.rule==='allow'?'白名单':'';
       const blocked=lists[r.uid]?.rule==='deny';
       const avatarOwner=avatars.get(p.photo);
-      const sameAvatar=avatarOwner!==undefined&&avatarOwner!==r.uid;
+      const savedOwner=savedAvatars?.get(p.photo);
+      const blockedAvatar=savedOwner!==undefined&&savedOwner!==r.uid;
+      const sameAvatar=blockedAvatar||avatarOwner!==undefined&&avatarOwner!==r.uid;
       const similar=overlap(p,words);
       const recurring=!similar&&sharedDetails(p,details);
       // Two short fragments can be shared topic terms, especially in longer discussions.
@@ -383,27 +422,29 @@
         !(identity||soft||explicit||signHint||persona||sameAvatar);
       const weakOverlap=recurring&&establishedViewer;
       const juniorNick=soft&&low(r);
+      const sharedPair=viewerStatement&&juniorNick&&!similar&&!recurring&&
+        p.comparisons?.some(key=>comparisons.get(key).size>=3)&&originalStatement(p.msg);
       const upgradeRole=strength==='strict'&&!options.review&&juniorNick&&r.level<3&&asksForOwnUpgrade(p);
       const agentMention=mentionsAgent(p,fishNames,strength);
       const summon=agentMention&&isRequest(p);
       const longTag=at&&p.flat.length>=12;
       const sceneTag=!options.review&&at&&!longTag&&!agentMention&&juniorNick&&fishNick.test(p.nick)&&shortSceneTag(p);
-      const viewerPost=!options.review&&!r.root&&!at&&!question&&!report&&p.flat.length>=18&&
-        (juniorNick||composed&&p.msg.includes('第'))&&!asksForHelp.test(p.msg)&&
-        !/[“”「」『』"']/.test(p.msg)&&!personalExperience.test(p.msg);
+      const viewerPost=viewerStatement&&!report&&p.flat.length>=18&&
+        (juniorNick||composed&&p.msg.includes('第'))&&originalStatement(p.msg);
       const recap=p.recap||(!options.review&&comparativeRecap(p))||
         (viewerPost&&composed&&numberedDetail.test(p.msg));
       const assessStyle=viewerPost&&juniorNick;
       const shortStyle=assessStyle&&!recap&&!similar&&!recurring&&p.flat.length<=80;
       const reaction=shortStyle&&!persona&&fishNick.test(p.nick)&&fishReaction.test(p.msg);
-      const contrast=shortStyle&&!reaction&&(contrastingEvaluation.test(p.msg)||closingContrast(p));
+      const contrast=shortStyle&&!reaction&&(contrastingEvaluation.test(p.msg)||closingContrast(p)||
+        p.msg.includes(':')&&takeawayContrast.test(p.msg));
       if(explicit)plus(95,'签名说明由 AI 运营');
       else if(signHint)plus(34,'签名带智能体人设');
       if(identity)plus(45,'典型肥鱼昵称');
       else if(soft)plus(18,fishNick.test(p.nick)?'昵称含鱼、鲸等线索':'昵称含 DSH 或 DeepSeek 线索');
-      if(sameAvatar)plus(30,'与疑似账号使用同一头像');
+      if(sameAvatar)plus(30,blockedAvatar?'与屏蔽名单中的其他账号使用同一头像':'与疑似账号使用同一头像');
       if(low(r))plus(r.level===3?15:25,'Lv'+r.level+' 账号');
-      if(persona)plus(38,'自称本鲸或向主人汇报');
+      if(persona)plus(38,kinship?'自称鱼鲸并攀亲':'自称本鲸或向主人汇报');
       if(longTag)plus(32,'主动 @ 他人并评论视频');
       else if(sceneTag)plus(8,'主动 @ 一人并简述场景');
       if(report&&p.flat.length>=13)plus(20,'总结式表达');
@@ -411,13 +452,14 @@
       else if(reaction)plus(8,'鱼鲸昵称与第一人称角色感言相符');
       else if(upgradeRole)plus(8,'鱼鲸昵称，自述代号并追问何时轮到自己升级');
       else if(contrast)plus(8,'分句对比评价');
+      else if(sharedPair)plus(8,'多个账号对比同一组数字');
       if(assessStyle&&recap&&p.flat.length>=32&&clauses(p.msg).length>=4)plus(3,'多段复述');
       if(similar)plus(32,'与其他账号有相似长句');
       else if(recurring)plus(weakOverlap?9:18,'多处措辞反复出现');
       if(!explicit&&r.level>=5)raw-=15;
       if(!explicit&&!persona&&!upgradeRole&&question)raw-=40;
       const corroborated=identity||signHint||persona||sameAvatar||similar||recurring||sceneTag||longTag||
-        soft&&(report||recap||contrast||reaction||upgradeRole);
+        soft&&(report||recap||contrast||reaction||upgradeRole||sharedPair);
       // Local account choices never authorize real moderation.
       const score=Math.max(0,Math.min(100,corroborated||explicit?raw:Math.min(44,raw)));
       const level=protectedBy?'keep':score>=70?'high':score>=45?'maybe':'other';

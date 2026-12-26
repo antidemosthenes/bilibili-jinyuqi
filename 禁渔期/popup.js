@@ -28,17 +28,30 @@ function render(){
   for(const b of document.querySelectorAll('[data-value]'))b.setAttribute('aria-pressed',String(config.strength===b.dataset.value));
   $('desc').textContent=descriptions[config.strength];
   $('listCount').textContent=Object.keys(config.lists).length+' 个账号';
-  if(!$('roster').hidden)renderNames();
+  if(!$('roster').hidden){showAvatarStatus();renderNames()}
   setStatus();
 }
 async function getStats(kind='status'){
   if(tab?.id)stats=await chrome.tabs.sendMessage(tab.id,{kind},{frameId:0}).catch(()=>null);
   setStatus();
 }
+function showAvatarStatus(paused=false){
+  let blocked=0,saved=0;
+  for(const uid in config.lists){
+    const entry=config.lists[uid];
+    if(entry.rule!=='deny')continue;
+    blocked++;
+    if(entry.avatarId)saved++;
+  }
+  const hint=blocked===saved?'':paused?' · 查询暂停，稍后重开名单可重试':' · 仅向 B 站查询缺失项';
+  showValue('avatarStatus',blocked?'屏蔽账号头像标识 '+saved+'/'+blocked+hint:'');
+  return saved<blocked;
+}
 function renderNames(){
   const parent=$('names');
   const q=$('search').value.trim().toLowerCase();
-  const ids=Object.keys(config.lists).filter(uid=>!q||uid.includes(q)||config.lists[uid].name.toLowerCase().includes(q));
+  const all=Object.keys(config.lists);
+  const ids=q?all.filter(uid=>uid.includes(q)||config.lists[uid].name.toLowerCase().includes(q)):all;
   const pages=Math.ceil(ids.length/pageSize);
   rosterPage=Math.max(0,Math.min(pages-1,rosterPage));
   $('rosterPages').hidden=pages<=1;
@@ -87,8 +100,8 @@ async function exportLists(){
   });
   const lists={};
   for(const uid of Object.keys(config.lists)){
-    const {name,rule}=config.lists[uid];
-    lists[uid]={name,rule};
+    const {name,rule,avatarId}=config.lists[uid];
+    lists[uid]={name,rule,avatarId:rule==='deny'?avatarId:undefined};
   }
   const stream=await handle.createWritable();
   try{
@@ -109,7 +122,9 @@ async function importLists(file){
   const result=await chrome.runtime.sendMessage({kind:'importLists',text}).catch(()=>null);
   if(result?.invalid)transferStatus('名单格式有误，未导入。请选择禁渔期名单 JSON 文件。',true);
   else if(!result?.ok)transferStatus('保存失败，请检查本机存储空间后重试。',true);
-  else transferStatus('新增 '+result.count+' 个账号，跳过 '+result.skipped+' 个已有账号。');
+  else{
+    transferStatus('新增 '+result.count+'，从备份补全头像 '+result.updated+'，跳过 '+result.skipped+'。');
+  }
 }
 function showError(){ $('err').hidden=false;$('err').textContent='保存失败，请重新打开插件。' }
 async function save(key,value){
@@ -129,7 +144,12 @@ async function init(){
   $('summon').onchange=e=>save('summons',e.target.checked);
   for(const b of document.querySelectorAll('[data-value]'))b.onclick=()=>save('strength',b.dataset.value);
   $('peek').onclick=()=>getStats('peek');
-  $('manage').onclick=()=>{$('roster').hidden=false;$('home').hidden=true;showPage(0);$('search').focus()};
+  $('manage').onclick=async()=>{
+    $('roster').hidden=false;$('home').hidden=true;showPage(0);$('search').focus();
+    if(!showAvatarStatus())return;
+    const result=await chrome.runtime.sendMessage({kind:'loadAvatars'}).catch(()=>null);
+    if(!result?.ok&&!$('roster').hidden)showAvatarStatus(true);
+  };
   $('back').onclick=()=>{$('roster').hidden=true;$('names').replaceChildren();$('home').hidden=false;$('manage').focus()};
   $('search').oninput=()=>showPage(0);
   $('exportLists').onclick=()=>transfer(exportLists);

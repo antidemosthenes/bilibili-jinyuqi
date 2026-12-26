@@ -8,7 +8,7 @@ require('../禁渔期/engine.js');
 const source = fs.readFileSync(__dirname+'/../禁渔期/worker.js','utf8');
 const popup='chrome-extension://test/popup.html';
 
-function worker(lists={}) {
+function worker(lists={},fetch=async()=>({ok:false})) {
   let receive;
   const state = {lists, writes:0, fail:false};
   const chrome = {
@@ -22,12 +22,13 @@ function worker(lists={}) {
       }
     }}
   };
-  vm.runInNewContext(source,{chrome,crypto});
+  vm.runInNewContext(source,{chrome,crypto,fetch,AbortSignal,setTimeout:fn=>queueMicrotask(fn)});
   state.send = (msg,sender={id:'test',tab:{}}) => new Promise(resolve => {
     const accepted=receive(msg,sender,resolve);
     if(!accepted)resolve(null);
   });
   state.import=text=>state.send({kind:'importLists',text},{id:'test',url:popup});
+  state.load=()=>state.send({kind:'loadAvatars'},{id:'test',url:popup});
   return state;
 }
 
@@ -35,6 +36,123 @@ const block = (...accounts) => ({kind:'blockBatch',accounts});
 const undo = batch => ({kind:'undoBatch',batch});
 const entry = uid => ({uid,name:'观众'+uid});
 const manual = (uid,rule) => ({kind:'list',...entry(uid),rule});
+const avatarId='b'.repeat(40);
+const card=mid=>({ok:true,json:async()=>({code:0,data:{card:{mid,face:'https://i0.hdslb.com/bfs/face/'+avatarId+'.jpg'}}})});
+
+test('跨视频匹配屏蔽头像只加一次，排除本人、白名单和审核模式',async()=>{
+  let requests=0;
+  const w=worker({},async()=>{requests++;return card('1')});
+  await w.send({...manual('1','deny'),avatarId});
+  const post={...entry('2'),level:2,text:'普通短评',avatar:'/bfs/face/'+avatarId+'.jpg@96w_96h.webp'};
+  const score=(rows,review=false)=>JY.analyze(rows,{lists:w.lists,strength:'strict',review})[0];
+  const hit=score([post]);
+  assert.ok(hit.hide&&hit.score===55&&hit.why.some(x=>x.includes('屏蔽名单中的其他账号')));
+  assert.equal(score([post,{...post,uid:'1'}]).score,55);
+  assert.equal(score([{...post,uid:'1'}]).score,25);
+  assert.equal(score([post],true).score,25);
+  await w.send({...manual('1','allow'),avatarId});
+  assert.equal(w.lists[1].avatarId,undefined);
+  assert.equal(score([post]).score,25);
+  assert.equal(requests,0);
+});
+
+test('打开名单只查询缺失项，合并并发请求，保留批次且不携带凭据',async()=>{
+  const requests=[];
+  const w=worker({1:{name:'旧',rule:'deny',batch:'test'},2:{name:'白名单',rule:'allow'},
+    3:{name:'已有',rule:'deny',avatarId}},async(url,options)=>{
+    requests.push([url,options.credentials,options.redirect]);
+    return card('1');
+  });
+  assert.equal(await w.send({kind:'loadAvatars'}),null);
+  assert.equal(requests.length,0);
+  await Promise.all([w.load(),w.load()]);
+  await w.load();
+  assert.deepEqual(requests,[['https://api.bilibili.com/x/web-interface/card?mid=1','omit','error']]);
+  assert.equal(w.writes,1);
+  assert.deepEqual(w.lists[1],{name:'旧',rule:'deny',batch:'test',avatarId});
+});
+
+test('导入旧版名单补查头像，新版备份只填缺失项，已有规则优先',async()=>{
+  const requests=[];
+  const w=worker({1:{name:'本机',rule:'deny'},2:{name:'白名单',rule:'allow'}},async url=>{
+    requests.push(url);return card('4');
+  });
+  const item={name:'备份',rule:'deny',avatarId};
+  const result=await w.import(JSON.stringify({1:item,2:item,3:item,4:{name:'旧版',rule:'deny'}}));
+  assert.deepEqual([result.count,result.skipped,result.updated],[2,1,1]);
+  await w.load();
+  assert.deepEqual(requests,['https://api.bilibili.com/x/web-interface/card?mid=4']);
+  assert.equal(w.lists[1].name,'本机');
+  assert.equal(w.lists[2].avatarId,undefined);
+  for(const uid of [1,3,4])assert.equal(w.lists[uid].avatarId,avatarId);
+  assert.equal((await w.import(JSON.stringify({5:{...item,avatarId:'bad'}}))).invalid,true);
+  assert.equal(w.lists[5],undefined);
+});
+
+test('查询返回时尊重手动放行、移除、批量撤销及已保存的头像',async()=>{
+  for(const action of ['allow','none','undo','replace']){
+    const gate=Promise.withResolvers();
+    const w=worker({},()=>gate.promise);
+    const result=await w.send(action==='undo'?block(entry('1')):manual('1','deny'));
+    const complete=w.load();
+    if(action==='undo')await w.send(undo(result.batch));
+    else if(action==='replace')await w.send({...manual('1','deny'),avatarId:'c'.repeat(40)});
+    else await w.send(manual('1',action));
+    gate.resolve(card('1'));
+    await complete;
+    if(action==='replace')assert.equal(w.lists[1].avatarId,'c'.repeat(40));
+    else if(action==='allow')assert.deepEqual(w.lists[1],{name:'观众1',rule:'allow'});
+    else assert.equal(w.lists[1],undefined);
+  }
+});
+
+test('补查期间导入已带标识的账号，取消尚未发出的查询',async()=>{
+  const gate=Promise.withResolvers(),started=Promise.withResolvers();
+  const requests=[];
+  const w=worker({1:{name:'甲',rule:'deny'},2:{name:'乙',rule:'deny'}},url=>{
+    requests.push(url);
+    started.resolve();
+    return gate.promise;
+  });
+  const loading=w.load();
+  await started.promise;
+  await w.import(JSON.stringify({2:{name:'乙',rule:'deny',avatarId}}));
+  gate.resolve(card('1'));
+  assert.ok((await loading).ok);
+  assert.deepEqual(requests,['https://api.bilibili.com/x/web-interface/card?mid=1']);
+  assert.equal(w.lists[1].avatarId,avatarId);
+  assert.equal(w.lists[2].avatarId,avatarId);
+});
+
+test('大名单每十条合并一次写入，已补全的名单无需重复查询',async()=>{
+  const entries=Array.from({length:105},(_,i)=>[String(i+1),{name:'已屏蔽',rule:'deny'}]);
+  const requests=[];
+  const w=worker(Object.fromEntries(entries),async url=>{
+    const uid=new URL(url).searchParams.get('mid');
+    requests.push(uid);
+    return card(uid);
+  });
+  assert.ok((await w.load()).ok);
+  assert.ok((await w.load()).ok);
+  assert.equal(requests.length,105);
+  assert.equal(new Set(requests).size,105);
+  assert.equal(w.writes,11);
+  assert.ok(Object.values(w.lists).every(item=>item.avatarId===avatarId));
+});
+
+test('接口限制时保存已完成的头像，重新打开可续查，不采用其他 UID 的结果',async()=>{
+  const lists=Object.fromEntries(['1','2','3'].map(uid=>[uid,{name:uid,rule:'deny'}]));
+  const results=[card('1'),{ok:false},card('9'),card('3')];
+  const w=worker(lists,async()=>results.shift());
+  assert.equal((await w.load()).ok,false);
+  assert.equal(w.lists[1].avatarId,avatarId);
+  assert.equal(w.lists[2].avatarId,undefined);
+  assert.equal(w.lists[3].avatarId,undefined);
+  assert.equal((await w.load()).ok,true);
+  assert.equal(w.lists[2].avatarId,undefined);
+  assert.equal(w.lists[3].avatarId,avatarId);
+  assert.equal(results.length,0);
+});
 
 function analyzeRows(rows,summons=true){
   const risks=JY.analyze(rows,{strength:'strict',summons});
@@ -45,7 +163,7 @@ test('仅召唤的作者不屏蔽，另有命中评论的作者和机器人的�
   const w=worker();
   const rows=analyzeRows([
     {...entry('1'),text:'@云的肥鱼 帮我总结一下',rid:'99'},
-    {...entry('1'),text:'本评论由 AI 生成。'},
+    {...entry('1'),text:'本评论由 AI 生成。',avatar:'/bfs/face/'+'A'.repeat(40)+'.jpg@64w'},
     {...entry('2'),name:'云的肥鱼',text:'本回复由 AI 生成。',root:'99'},
     {...entry('3'),text:'@DeepSeek'},
     {...entry('4'),text:'@豆包 帮忙分析一下这段视频'},
@@ -56,9 +174,10 @@ test('仅召唤的作者不屏蔽，另有命中评论的作者和机器人的�
   assert.deepEqual(rows.map(r=>r.risk.summon),[true,false,false,true,true,false,true]);
   const candidates=JY.batchCandidates(rows);
   const accounts=JY.batchAccounts(candidates,rows,w.lists);
-  assert.deepEqual([...accounts],[['1','观众1'],['2','云的肥鱼']]);
+  assert.deepEqual([...accounts.values()],[{...entry('1'),avatarId:'a'.repeat(40)},{uid:'2',name:'云的肥鱼',avatarId:undefined}]);
   assert.deepEqual(JY.batchAccounts(candidates,[...rows].reverse(),w.lists),accounts);
-  const {count,batch}=await w.send(block(...Array.from(accounts,([uid,name])=>({uid,name}))));
+  const {count,batch}=await w.send(block(...accounts.values()));
+  assert.equal(w.lists[1].avatarId,'a'.repeat(40));
   assert.equal(count,2);
   assert.deepEqual(Object.keys(w.lists),['1','2']);
   assert.equal((await w.send(undo(batch))).count,2);

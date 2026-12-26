@@ -10,8 +10,9 @@ https://github.com/antidemosthenes/bilibili-jinyuqi
 
 This fork adds stricter optional local filtering, delayed rendering fixes,
 localized video support, one-click local account blocking with undo,
-account list pagination and JSON backups. It also updates review safeguards,
-memory use, extension identity, documentation, tests and the release process.
+cross-video avatar matching, account list pagination and JSON backups.
+It also updates review safeguards, memory use, extension identity,
+documentation, tests and the release process.
 The upstream maintainers do not publish this fork. No endorsement is implied.
 
 Distributed under the Apache License, Version 2.0. See LICENSE.

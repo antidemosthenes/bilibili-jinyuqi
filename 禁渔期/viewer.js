@@ -23,14 +23,17 @@
     // Attaching a shadow root does not notify observers on the parent tree.
     if(host&&!node)pendingRoots.add(host);
     if(node&&!observed.has(node)){
-      observer.observe(node,{childList:true,subtree:true,characterData:true,attributeFilter:['href','src','id']});
+      observer.observe(node,{childList:true,subtree:true,characterData:true,attributeFilter:['href','src','id','data-jy-hide']});
       observed.add(node);
     }
     return node;
   }
   const observer=new MutationObserver(changes=>{
-    if(changes.some(m=>!m.target.closest?.('[data-jy-ui]')&&
-      !(m.type==='childList'&&!m.removedNodes.length&&[...m.addedNodes].every(n=>n.nodeType===1&&n.hasAttribute('data-jy-ui')))))schedule();
+    if(changes.some(m=>{
+      if(m.attributeName==='data-jy-hide')return hidden>0&&!m.target.hasAttribute('data-jy-hide');
+      return !m.target.closest?.('[data-jy-ui]')&&
+        !(m.type==='childList'&&!m.removedNodes.length&&[...m.addedNodes].every(n=>n.nodeType===1&&n.hasAttribute('data-jy-ui')));
+    }))schedule();
   });
   function hint(el){
     let meta={};
@@ -189,7 +192,7 @@
       drawer?.close();return;
     }
     const title=drawer.querySelector('header span');
-    const result=await J.rule(uid,row.name,mode).catch(()=>null);
+    const result=await J.rule(uid,row.name,mode,row.avatar).catch(()=>null);
     if(!title.isConnected||!drawer.open)return;
     if(result?.ok)drawer.close();
     else title.textContent='保存失败，请刷新后重试';
@@ -221,7 +224,7 @@
       else{
         const accounts=J.batchAccounts(batchCandidates,entries,options.lists);
         if(!accounts.size)return;
-        msg={kind:'blockBatch',accounts:Array.from(accounts,([uid,name])=>({uid,name}))};
+        msg={kind:'blockBatch',accounts:Array.from(accounts.values())};
       }
       current.busy=true;
       for(const button of line.querySelectorAll('button'))button.disabled=true;
@@ -388,12 +391,34 @@
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)schedule()});
   window.addEventListener('pageshow',schedule);
   window.addEventListener('popstate',schedule);
+  // Skip rescanning a video when a background update only fills unrelated avatars.
+  function listChange(previous,next){
+    const ids=Object.keys(previous);
+    if(ids.length!==Object.keys(next).length)return 'rules';
+    const photos=new Set();
+    for(const uid of ids){
+      const a=previous[uid],b=next[uid];
+      if(a.rule!==b?.rule)return 'rules';
+      if(a.rule==='deny'&&a.avatarId!==b.avatarId){
+        if(a.avatarId)photos.add(a.avatarId);
+        if(b.avatarId)photos.add(b.avatarId);
+      }
+    }
+    if(photos.size&&entries.some(r=>photos.has(J.avatarId(r.avatar))))return 'avatars';
+    return '';
+  }
   chrome.storage.onChanged.addListener((changes,area)=>{
     if(area==='local'&&options&&(changes.options||changes.lists)){
+      const previous=options.lists;
       if(changes.options)options={...J.defaults,...changes.options.newValue,lists:options.lists};
       if(changes.lists)options.lists=changes.lists.newValue||{};
-      lastTitle=null;showing=false;override.clear();
-      if(changes.options||!drawer?.querySelector('.batch'))drawer?.close();
+      const change=changes.options?'rules':listChange(previous,options.lists);
+      if(!change)return;
+      lastTitle=null;
+      if(change==='rules'){
+        showing=false;override.clear();
+        if(changes.options||!drawer?.querySelector('.batch'))drawer?.close();
+      }
       refresh();
       if(!batch.busy)refreshDetails();
     }

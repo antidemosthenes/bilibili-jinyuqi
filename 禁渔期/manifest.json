@@ -2,10 +2,11 @@
   "manifest_version": 3,
   "minimum_chrome_version": "133",
   "name": "禁渔期 Aggro · B 站评论过滤",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "homepage_url": "https://github.com/antidemosthenes/bilibili-jinyuqi",
   "description": "让「激进」档更激进。额外过滤 B 站评论区的模板化短评，支持一键批量屏蔽。默认使用标准档。由 antidemosthenes 基于 ueboxai 的禁渔期修改，独立维护。",
   "permissions": ["storage"],
+  "host_permissions": ["https://api.bilibili.com/*"],
   "icons": {
     "16": "icons/16.png",
     "32": "icons/32.png",
@@ -31,6 +32,6 @@
     }
   ],
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'none'; connect-src 'none'; img-src 'self' data:; style-src 'self'"
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'none'; connect-src https://api.bilibili.com/x/web-interface/card; img-src 'self' data:; style-src 'self'"
   }
 }

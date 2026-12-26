@@ -121,6 +121,48 @@ const shortPost = (text, changes = {}) => ({
   ...row(0, text, 3), name:'阿鱼在海边', ...changes
 });
 
+const comparisonReason='多个账号对比同一组数字';
+const comparisons=[
+  shortPost('42.5 对 16.8，差距看起来相当明显。',{level:2}),
+  row(1,'另一组数据是16.8对42.5，还要再测几次。'),
+  row(2,'昨天公布的结果为１６．８０ ＶＳ ４２．５０，今天还没更新。')
+];
+
+test('三名作者对比相同数值时忽略顺序，保留小数和百分号',()=>{
+  const [post,a,b]=comparisons;
+  for(const strength of ['gentle','normal','strict']){
+    const [hit]=analyze(comparisons,{strength,lists:{[a.uid]:{rule:'deny'}}});
+    assert.deepEqual([hit.score,hit.hide,hit.similar,hit.strictReason,hit.bulk],[51,strength==='strict',false,'',false]);
+    assert.ok(hit.why.includes(comparisonReason));
+  }
+  for(const [left,right] of [['42.5%对比16.8%','16.8%比42.5%'],['125对80','80 vs. 125']]){
+    const items=[{...post,text:post.text.replace('42.5 对 16.8',left)},
+      {...a,text:a.text.replace('16.8对42.5',right)},{...b,text:'还有别的组别，'+right+'的统计刚出来。'}];
+    assert.equal(analyze(items,strict)[0].score,51);
+  }
+  assert.equal(analyze(comparisons,{review:true})[0].score,43);
+  assert.equal(analyze([{...post,level:3},a,b],strict)[0].score,41);
+  const [copy]=analyze([...comparisons,row(3,post.text)],strict);
+  assert.ok(copy.similar&&!copy.why.includes(comparisonReason));
+});
+
+test('数字对比排除重复作者、受保护的主评、楼中楼和不匹配的数值',()=>{
+  const [post,a,b]=comparisons;
+  for(const changes of [{uid:a.uid},{uid:''},{pin:true},{owner:true},{root:'23'}]){
+    assert.equal(analyze([post,a,{...b,...changes}],strict)[0].score,43);
+  }
+  assert.equal(analyze(comparisons,{...strict,lists:{[a.uid]:{rule:'allow'}}})[0].score,43);
+  for(const pair of ['168对425','16.8对42.51','16.8%对42.5%','16.8 和 42.5','116.8对42.5',
+    'v16.8对42.5','-16.8对42.5','16.8对42.5.3','16.8对42.5%']){
+    assert.equal(analyze([post,a,{...b,text:'目前数据为'+pair+'，还有别的项目。'}],strict)[0].score,43,pair);
+  }
+  for(const changes of [{name:'普通观众'},{level:4},{text:'42.5 对 16.8，差距这么大，测了几轮？'},
+    {text:'“'+post.text+'”'},{text:'我昨天测了两回，'+post.text}]){
+    const [r]=analyze([{...post,...changes},a,b],strict);
+    assert.ok(!r.hide&&!r.why.includes(comparisonReason));
+  }
+});
+
 test('低等级鱼鲸昵称主动 @ 一人并简述场景时只计短评权重',()=>{
   const post=shortPost('@朋友-A 纸飞机收尾',{level:2});
   for(const text of [post.text,'@同学 木偶戏开场。','@同学 剪影动画转场']){
@@ -154,6 +196,7 @@ test('普通邀约、提问和召唤不计场景短评分',()=>{
 });
 
 const contrastText='配乐挺有年代感，但听下来更像一场小型音乐会。';
+const takeawayText='乐理听得有点懵，但大概懂了：两段旋律可以交替演奏！小提琴一响起，太激动了[鼓掌]';
 const closingContrast='让同事负责配乐、另一位同事做音效，《山城》画面很细腻，配音却硬邦邦。';
 const numberedText='第三幕舞台突然变成纸片城市，比前面几幕加起来都精彩，就是灯光有点暗。';
 const extendedText='那只纸船从开场一直漂到河口，最后停在小桥的倒影里，确实很打动人。结尾只留下流水声，我觉得更好。';
@@ -161,6 +204,9 @@ const extendedText='那只纸船从开场一直漂到河口，最后停在小桥
 test('观众各档按对比、序号和多段复述计分，保留原审核分数',()=>{
   for(const [text,level,score,original,reason] of [
     [contrastText,2,51,43,'分句对比评价'],
+    [takeawayText,2,51,43,'分句对比评价'],
+    [takeawayText.replaceAll('，',',').replace('：',':').replace('！','!'),2,51,43,'分句对比评价'],
+    [takeawayText.replace('但大概懂了','不过我总算明白了'),3,41,33,'分句对比评价'],
     [closingContrast,2,51,43,'分句对比评价'],
     [closingContrast.replace('硬邦邦','很生硬'),2,51,43,'分句对比评价'],
     [closingContrast.replaceAll('同事','DeepSeek'),2,51,43,'分句对比评价'],
@@ -172,7 +218,7 @@ test('观众各档按对比、序号和多段复述计分，保留原审核分�
     const post=shortPost(text,{level});
     for(const strength of ['gentle','normal','strict']){
       const [result]=analyze([post],{strength});
-      assert.deepEqual([result.score,result.hide,result.strictReason,result.bulk],[score,strength==='strict','',false]);
+      assert.deepEqual([result.score,result.hide,result.strictReason,result.bulk],[score,strength==='strict'&&score>=50,'',false]);
       assert.ok(result.why.includes(reason));
     }
     assert.equal(analyze([post],{review:true})[0].score,original);
@@ -183,6 +229,9 @@ test('观众各档按对比、序号和多段复述计分，保留原审核分�
 
 test('保留普通短评、提问、引用和个人经历，不叠加对比和复述分',()=>{
   for(const text of ['好看！','“'+contrastText+'”','我昨天试了这个版本，但听下来更像一场小型音乐会。',
+    takeawayText.split('！')[0]+'！',takeawayText.replace('但大概懂了：','我喜欢这段：'),
+    takeawayText.replace('太激动了','有人知道曲名吗？'),takeawayText.replace('乐理听得有点懵','我昨天试了'),
+    '这是我第一次去现场，路上还遇到了几个同学，大家一起买票入场。',
     closingContrast.replace('却','也'),closingContrast.replace('配音却硬邦邦','我们却很喜欢'),
     closingContrast.replace('硬邦邦','换了人'),
     closingContrast.replace('。','？'),'这部电影的画面和配乐都做得非常细腻，配音却硬邦邦。',
@@ -290,6 +339,26 @@ test('鱼鲸昵称与第一人称角色感言相互印证，保留养鱼经历�
     {text:text.replace('我这条小鱼','我')},{text:'“'+text+'”'},
     {text:'这次比赛拿了奖，我这条小鱼是从小养到大的，家里人都替我骄傲。'},
     {text:'我这条小鱼最近在鱼缸里不吃东西，有人知道怎么办吗？'}]){
+    assert.equal(analyze([{...post,...changes}],strict)[0].hide,false);
+  }
+  assert.equal(analyze([post],{...strict,lists:{[post.uid]:{rule:'allow'}}})[0].hide,false);
+});
+
+test('低等级主评以鱼鲸身份攀亲可独立计角色分，保留养鱼、引用和提问',()=>{
+  const post=row(0,'跟我这条鱼沾点亲，这场演出很热闹，掌声也很响。',2);
+  for(const text of [post.text,'和我这只小鲸有点亲戚关系,这场演出很热闹,掌声也很响。']){
+    const item={...post,text};
+    for(const strength of ['gentle','normal','strict']){
+      const [r]=analyze([item],{strength});
+      assert.deepEqual([r.score,r.hide,r.strictReason,r.bulk],[63,strength==='strict','',false]);
+      assert.ok(r.why.includes('自称鱼鲸并攀亲'));
+    }
+    assert.equal(analyze([item],{review:true})[0].score,25);
+  }
+  for(const changes of [{root:'55'},{owner:true},{pin:true},{level:4},{level:null},
+    {text:'“'+post.text+'”'},{text:post.text.replace('沾点亲','沾点亲吗？')},
+    {text:'我这条鱼跟你家的鱼沾点亲，都是在同一家店里买的。'},
+    {text:'跟我这条鱼长得很像，尾巴颜色也差不多，就是小了点。'}]){
     assert.equal(analyze([{...post,...changes}],strict)[0].hide,false);
   }
   assert.equal(analyze([post],{...strict,lists:{[post.uid]:{rule:'allow'}}})[0].hide,false);
